@@ -162,24 +162,45 @@ class PrometheusMetrics final : public Metrics {
       for (const auto& [unused, value] : histograms_) histograms.push_back(value);
       for (const auto& [unused, value] : observables_) observables.push_back(value);
     }
-    std::ostringstream out;
-    out << std::setprecision(17);
+    struct Family final {
+      std::string help;
+      std::string type;
+      std::ostringstream output;
+    };
+    // Samples differ by labels, but HELP/TYPE describe the whole normalized
+    // family. Keep every family's samples together, including gauges supplied
+    // by both synchronous instruments and observable callbacks.
+    std::map<std::string, Family> families;
+    auto samples = [&families](const std::string& name, const std::string& help,
+                               const char* type) -> std::ostream& {
+      const auto [position, inserted] = families.try_emplace(MetricName(name));
+      auto& family = position->second;
+      if (inserted) {
+        family.help = help;
+        family.type = type;
+        family.output << std::setprecision(17);
+        Header(family.output, position->first, help, type);
+      } else if (family.help != help || family.type != type) {
+        throw std::invalid_argument("inconsistent Prometheus metric family metadata");
+      }
+      return family.output;
+    };
     for (const auto& value : counters) {
-      Header(out, value->name, value->help, "counter");
+      auto& out = samples(value->name, value->help, "counter");
       Sample(out, value->name, value->labels,
              value->value.load(std::memory_order_relaxed));
     }
     for (const auto& value : gauges) {
-      Header(out, value->name, value->help, "gauge");
+      auto& out = samples(value->name, value->help, "gauge");
       Sample(out, value->name, value->labels,
              value->value.load(std::memory_order_relaxed));
     }
     for (const auto& value : observables) {
-      Header(out, value->name, value->help, "gauge");
+      auto& out = samples(value->name, value->help, "gauge");
       Sample(out, value->name, value->labels, value->value());
     }
     for (const auto& value : histograms) {
-      Header(out, value->name, value->help, "histogram");
+      auto& out = samples(value->name, value->help, "histogram");
       std::lock_guard lock(value->mutex);
       for (std::size_t index = 0; index < value->buckets.size(); ++index) {
         auto labels = value->labels;
@@ -193,6 +214,8 @@ class PrometheusMetrics final : public Metrics {
       Sample(out, value->name + "_sum", value->labels, value->sum);
       Sample(out, value->name + "_count", value->labels, value->count);
     }
+    std::ostringstream out;
+    for (const auto& [unused, family] : families) out << family.output.str();
     return out.str();
   }
 
