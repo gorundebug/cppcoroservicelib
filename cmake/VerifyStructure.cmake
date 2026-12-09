@@ -10,85 +10,104 @@ file(STRINGS
     "${CPPCOROSERVICELIB_SOURCE_DIR}/cmake/CanonicalPublicPaths.txt"
     _canonical_public_paths)
 
+# Exact native runtime boundaries reviewed alongside conformance/structure.
 set(_omitted_userver_boundaries
+    dataquery/postgres/README.md
+    dataquery/request_task.hpp
+    dataquery/s3/connector.hpp
+    dataquery/s3/list_page.hpp
     datasink/grpc/userver.hpp
     datasink/http/userver.hpp
     datasink/kafka/userver.hpp
+    datasink/nats/userver.hpp
     datasource/detail/request_admission.hpp
     datasource/grpc/userver.hpp
     datasource/http/userver.hpp
     datasource/kafka/userver.hpp
-    datasource/localsource/custom.hpp
+    datasource/nats/userver.hpp
+    pulsar/wait.hpp
     runtime/config/component.hpp
     runtime/detail/context_wait.hpp
-    runtime/process_shutdown.hpp
+    runtime/nats/client.hpp
+    runtime/nats/config.hpp
     runtime/pool/userver_aliases.hpp
+    runtime/process_shutdown.hpp
     runtime/telemetry/userver/log.hpp
     runtime/telemetry/userver/metrics.hpp
     runtime/telemetry/userver/sampling.hpp
     runtime/telemetry/userver/status.hpp
-    runtime/telemetry/userver/tracing.hpp)
-list(APPEND _omitted_userver_boundaries
+    runtime/telemetry/userver/tracing.hpp
     runtime/telemetry/userver/userver.hpp)
 
 set(_coro_boundary_replacements
-    datasink/grpc/streaming_lifecycle.hpp
+    dataquery/postgres/connect.hpp
+    dataquery/postgres/connection.hpp
+    dataquery/postgres/pool.hpp
+    dataquery/postgres/readiness.hpp
+    dataquery/s3/async_request.hpp
+    dataquery/s3/checked_executor.hpp
+    dataquery/s3/client.hpp
     datasink/grpc/asio.hpp
+    datasink/grpc/streaming_lifecycle.hpp
     datasink/http/beast.hpp
     datasink/http/client.hpp
     datasink/kafka/librdkafka.hpp
+    datasink/nats/client.hpp
+    datasink/redisstreams/client.hpp
     datasource/grpc/asio.hpp
     datasource/http/beast.hpp
     datasource/http/router.hpp
     datasource/http/source.hpp
     datasource/kafka/librdkafka.hpp
+    datasource/nats/client.hpp
+    datasource/redisstreams/client.hpp
+    nats/client.hpp
+    redisstreams/client.hpp
+    redisstreams/detail/connection.hpp
+    redisstreams/detail/protocol.hpp
+    redisstreams/detail/session.hpp
+    redisstreams/lifecycle.hpp
     runtime/config/command_line.hpp
+    runtime/config/nats.hpp
+    runtime/config/redisstreams.hpp
     runtime/config/substitution.hpp
     runtime/config/yaml.hpp
     runtime/config/yaml_value.hpp
-    runtime/detail/asio_runtime.hpp
     runtime/detail/asio_dispatch.hpp
     runtime/detail/asio_handler_diagnostics.hpp
+    runtime/detail/asio_runtime.hpp
     runtime/detail/async_operations.hpp
     runtime/detail/blocking.hpp
-    runtime/detail/initialization.hpp
-    runtime/detail/mutex.hpp
-    runtime/detail/task_executor.hpp
-    runtime/detail/grpc_runtime.hpp
-    runtime/detail/grpc_context.hpp
+    runtime/detail/coro_event_engine.hpp
+    runtime/detail/coro_resolver.hpp
+    runtime/detail/coro_runtime.hpp
+    runtime/detail/grpc_callback_client.hpp
+    runtime/detail/grpc_callback_server.hpp
+    runtime/detail/grpc_callback_stream.hpp
     runtime/detail/grpc_client.hpp
+    runtime/detail/grpc_client_common.hpp
+    runtime/detail/grpc_client_writer.hpp
+    runtime/detail/grpc_context.hpp
+    runtime/detail/grpc_runtime.hpp
+    runtime/detail/grpc_source_handlers.hpp
     runtime/detail/grpc_streaming.hpp
     runtime/detail/grpc_transport.hpp
     runtime/detail/http_types.hpp
+    runtime/detail/initialization.hpp
+    runtime/detail/mutex.hpp
+    runtime/detail/strand_owned.hpp
     runtime/detail/sync.hpp
+    runtime/detail/task_executor.hpp
+    runtime/detail/worker_io_context.hpp
     runtime/endpoint.hpp
     runtime/environment/log/json_logger.hpp
     runtime/environment/metrics/prometheus.hpp
     runtime/pool/queuedpool.hpp
+    runtime/status/http.hpp
+    runtime/telemetry/librdkafka_statistics.hpp
     runtime/telemetry/opentelemetry/log.hpp
     runtime/telemetry/opentelemetry/opentelemetry.hpp
-    runtime/telemetry/opentelemetry/tracing.hpp
-    runtime/telemetry/librdkafka_statistics.hpp
-    runtime/status/http.hpp)
-
-# Shared coroutine transport: explicit paths, not a wildcard exemption. The
-# graph/operator public paths retain the canonical cross-runtime structure.
-list(APPEND _coro_boundary_replacements
-    runtime/detail/grpc_callback_client.hpp
-    runtime/detail/grpc_callback_server.hpp
-    runtime/detail/grpc_callback_stream.hpp
-    runtime/detail/grpc_client_common.hpp
-    runtime/detail/grpc_client_writer.hpp
-    runtime/detail/grpc_source_handlers.hpp
-    runtime/detail/coro_event_engine.hpp
-    runtime/detail/coro_resolver.hpp
-    runtime/detail/coro_runtime.hpp)
-
-# Coro owns descriptor/timer access and destruction on the associated I/O
-# worker or strand. Userver supplies that ownership in its task runtime.
-list(APPEND _coro_boundary_replacements
-    runtime/detail/strand_owned.hpp
-    runtime/detail/worker_io_context.hpp)
+    runtime/telemetry/opentelemetry/tracing.hpp)
 
 foreach(_path IN LISTS _canonical_public_paths)
   if(NOT EXISTS "${_root}/${_path}")
@@ -141,7 +160,7 @@ endforeach()
 file(GLOB _top_level LIST_DIRECTORIES TRUE RELATIVE "${_root}" "${_root}/*")
 foreach(_entry IN LISTS _top_level)
   if(IS_DIRECTORY "${_root}/${_entry}" AND
-     NOT _entry MATCHES "^(api|datasink|datasource|operators|runtime|transformation)$")
+     NOT _entry MATCHES "^(api|dataquery|datasink|datasource|nats|pulsar|redisstreams|operators|runtime|transformation)$")
     message(FATAL_ERROR "unexpected public servicelib directory: ${_entry}")
   endif()
 endforeach()
