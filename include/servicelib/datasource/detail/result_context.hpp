@@ -32,7 +32,20 @@ struct PendingResult final {
   std::atomic<bool> completed{false};
   servicelib::detail::SharedMutex lifetimeMutex;
   std::mutex callbacksMutex;
-  std::unordered_map<std::string, std::shared_ptr<Callback>> callbacks;
+  using CallbackMap = std::unordered_map<std::string, std::shared_ptr<Callback>>;
+  CallbackMap callbacks;
+  bool callbacksRetired{false};
+
+  void retireCallbacks() {
+    CallbackMap removed;
+    {
+      std::lock_guard lock(callbacksMutex);
+      callbacksRetired = true;
+      callbacks.swap(removed);
+    }
+    // Captures can own ResultContext or run user destructors: release them
+    // outside the mutex after all admitted result handlers have completed.
+  }
 };
 
 template <typename State, typename T, typename R, typename E>
@@ -47,8 +60,11 @@ class ResultContext final {
   // Handlers must synchronize mutable captures, just as shared handler State.
   void setResultCallback(std::string messageId, Callback callback) {
     auto sharedCallback = std::make_shared<Callback>(std::move(callback));
-    std::lock_guard lock(result_->callbacksMutex);
-    result_->callbacks[std::move(messageId)] = std::move(sharedCallback);
+    {
+      std::lock_guard lock(result_->callbacksMutex);
+      if (!result_->callbacksRetired)
+        result_->callbacks[std::move(messageId)].swap(sharedCallback);
+    }
   }
 
   void done() noexcept {

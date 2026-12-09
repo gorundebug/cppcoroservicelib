@@ -33,6 +33,30 @@
 
 namespace {
 
+TEST(ResultContextLifecycle, RetirementReleasesSelfCapturesAndRejectsLateCallbacks) {
+  using Pending = servicelib::datasource::localsource::PendingResult<int, int, int, int>;
+  using Context = servicelib::datasource::localsource::ResultContext<int, int, int, int>;
+  auto pending = std::make_shared<Pending>(0, nullptr);
+  std::weak_ptr<Pending> weak = pending;
+  {
+    Context context(pending);
+    context.setResultCallback("self", [context](auto, auto&, auto&, const auto&) -> boost::asio::awaitable<bool> {
+      (void)context;
+      co_return true;
+    });
+    pending->retireCallbacks();
+    EXPECT_TRUE(pending->callbacks.empty());
+    context.setResultCallback("late", [context](auto, auto&, auto&, const auto&) -> boost::asio::awaitable<bool> {
+      (void)context;
+      co_return true;
+    });
+    EXPECT_TRUE(pending->callbacks.empty());
+    pending.reset();
+    EXPECT_FALSE(weak.expired());
+  }
+  EXPECT_TRUE(weak.expired());
+}
+
 void runCustom(boost::asio::awaitable<void> operation) {
   boost::asio::io_context io;
   auto result = boost::asio::co_spawn(io, std::move(operation), boost::asio::use_future);
