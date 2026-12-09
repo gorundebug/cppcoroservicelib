@@ -306,6 +306,7 @@ TEST(CustomDataSource, ProducerConsumeReturnsOnlyAfterEndRequest) {
 }
 
 struct DuplicateSourceProbe final {
+  bool duplicateFailurePropagates{false};
   servicelib::detail::SingleUseEvent firstConsumed;
   test_async::Event duplicateReturned;
   test_async::Event reuseReturned;
@@ -341,7 +342,15 @@ boost::asio::co_spawn(co_await boost::asio::this_coro::executor,
     consumer(context, servicelib::Payload<std::string>::make("first")),
     [&](std::exception_ptr error) { firstError = error; firstDone.Send(); });
 co_await probe_.firstConsumed.AsyncWait();
-co_await consumer(context, servicelib::Payload<std::string>::make("duplicate"));
+bool duplicateFailed = false;
+try {
+  co_await consumer(context, servicelib::Payload<std::string>::make("duplicate"));
+} catch (const servicelib::store::DuplicateKeyError&) {
+  duplicateFailed = true;
+}
+// Kafka reports processing failure back to its producer so the record is not
+// acknowledged. Custom Source completes through endRequest instead.
+EXPECT_EQ(duplicateFailed, probe_.duplicateFailurePropagates);
 probe_.duplicateReturned.Send();
 co_await firstDone.AsyncWait();
 if (firstError) std::rethrow_exception(firstError);
@@ -457,6 +466,7 @@ TEST(CustomDataSource, DuplicateRegistrationPreservesOriginalResult) {
 TEST(KafkaSourceState, DuplicateRegistrationPreservesOriginalResult) {
   CheckDuplicateSourceKeepsOriginalResult([](auto& environment, auto& producer,
                                              auto& probe) {
+    probe.duplicateFailurePropagates = true;
     using Endpoint = servicelib::datasource::kafka::detail::EndpointState<
         std::string, int, DuplicateSourceHandler, std::exception_ptr,
         std::string, DuplicateSourceProducer>;
