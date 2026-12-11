@@ -22,26 +22,23 @@ boost::asio::awaitable<std::unique_ptr<servicelib::dataquery::postgres::Connecti
 namespace {
 struct Handler {
   using State = int;
-  boost::asio::awaitable<servicelib::dataquery::postgres::Statement> buildQuery(
-      servicelib::MessageContext, State&, const int&) {
+  boost::asio::awaitable<servicelib::dataquery::postgres::Statement> buildQuery(servicelib::MessageContext, auto&, State&, const int&) {
     co_return servicelib::dataquery::postgres::Statement{"select $1::int", {{{"1"}, 23, 0}}, 0};
   }
-  boost::asio::awaitable<void> handleRow(servicelib::MessageContext context, State&,
-      PGresult&, servicelib::dataquery::Collector<int>& out) { co_await out.out(context, 1); }
-  boost::asio::awaitable<void> handleResult(servicelib::MessageContext context, State&,
-      PGresult&, servicelib::dataquery::Collector<int>& out) { co_await out.out(context, 1); }
+  boost::asio::awaitable<void> handleRow(servicelib::MessageContext context, auto& sc, State&, PGresult&) { co_await sc.collect(context, 1); }
+  boost::asio::awaitable<void> handleResult(servicelib::MessageContext context, auto& sc, State&, PGresult&) { co_await sc.collect(context, 1); }
 };
 }
 boost::asio::awaitable<void> queryPostgresOperations(
     std::shared_ptr<servicelib::dataquery::postgres::Pool> pool,
-    servicelib::MessageContext context, servicelib::dataquery::Collector<int>& out) {
+    servicelib::MessageContext context, servicelib::dataquery::StreamContext<int, int>& sc) {
   using namespace servicelib::dataquery::postgres;
   Handler handler;
   int state{};
   Rows rows(pool, std::chrono::milliseconds(1000));
   Execute execute(pool, std::chrono::milliseconds(1000));
   co_await pool->start(context);
-  co_await rows.execute(context, state, 1, handler, out);
-  co_await execute.execute(context, state, 1, handler, out);
+  co_await rows.execute(context, sc, state, 1, handler);
+  co_await execute.execute(context, sc, state, 1, handler);
   co_await pool->stop(context);
 }

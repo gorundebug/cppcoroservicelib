@@ -22,7 +22,8 @@ struct Config final : config::IConfig {
   config::QueryEndpointConfig endpoint{.id = 1, .name = "Rows", .idDataConnector = 8,
       .queryOperation = "Rows"};
   std::vector<const config::ServiceConfig*> GetServices() const override { return {}; }
-  std::vector<config::StreamConfigRef> GetStreams() const override { return {}; }
+  config::QueryStreamConfig query = config::YamlValue(YAML::Load("id: 2\nname: query\nidEndpoint: 1\nrequestBudgetMs: 1000\n")).As<config::QueryStreamConfig>();
+  std::vector<config::StreamConfigRef> GetStreams() const override { return {query}; }
   std::vector<config::DataConnectorConfigRef> GetDataConnectors() const override { return {connector}; }
   std::vector<config::EndpointConfigRef> GetEndpoints() const override { return {endpoint}; }
   config::PoolConfig pool{.name = "results", .executorsCount = 1};
@@ -31,6 +32,19 @@ struct Config final : config::IConfig {
   std::vector<const config::ModuleConfig*> GetModules() const override { return {}; }
   std::vector<const config::TypeConfig*> GetTypes() const override { return {}; }
 };
+// Every callback receives framework metadata directly, not through request state.
+void expectQueryContext(auto& sc) {
+  EXPECT_EQ(sc.stream().streamConfigId(), 2u);
+  EXPECT_EQ(&sc.logger(), &sc.environment().getLogger());
+  const auto snapshot = sc.environment().getRuntimeConfigSnapshot();
+  const auto stream = snapshot->GetStreamConfigByID(static_cast<int>(sc.stream().streamConfigId()));
+  ASSERT_TRUE(stream.has_value());
+  const auto* query = stream->template As<config::QueryStreamConfig>();
+  ASSERT_NE(query, nullptr);
+  const auto* property = query->GetProperty("requestBudgetMs");
+  ASSERT_NE(property, nullptr);
+  EXPECT_EQ(property->template As<int>(), 1000);
+}
 const metrics::Labels labels{{"connector", "Database"}, {"endpoint", "Rows"}, {"operation", "Rows"}};
 struct Environment final : IServiceEnvironment {
   testmetrics::TestMetrics metrics;
@@ -62,29 +76,36 @@ struct Handler {
   bool beginError{false};
   bool failEnd{false};
   bool skipOperation{false};
-  boost::asio::awaitable<dataquery::BeginRequest<State>> beginRequest(MessageContext ctx, QueryEndpointStream<int, int, std::exception_ptr>&) {
+  boost::asio::awaitable<dataquery::BeginRequest<State>> beginRequest(MessageContext ctx, dataquery::StreamContext<int, int, std::exception_ptr>& sc) {
+    expectQueryContext(sc);
     if (failBegin) throw std::runtime_error("begin");
     co_return dataquery::BeginRequest<State>{ctx, 42, beginError ? std::make_exception_ptr(std::runtime_error("rejected")) : std::exception_ptr{}};
   }
-  boost::asio::awaitable<void> endRequest(MessageContext ctx, QueryEndpointStream<int, int, std::exception_ptr>& stream,
-      State* state, std::exception_ptr error, dataquery::Collector<int>& out, dataquery::Collector<std::exception_ptr>&) {
-    auto& registry = static_cast<testmetrics::TestMetrics&>(stream.environment().getMetrics());
+  boost::asio::awaitable<void> endRequest(MessageContext ctx, dataquery::StreamContext<int, int, std::exception_ptr>& sc, std::exception_ptr error, State* state) {
+    expectQueryContext(sc);
+    auto& registry = static_cast<testmetrics::TestMetrics&>(sc.environment().getMetrics());
     EXPECT_GT(registry.gauge("dataquery_endpoint.active_requests", labels).value(), 0);
     ++probe.ends;
     probe.hadError = bool(error);
     probe.hadState = state != nullptr;
     EXPECT_TRUE(failBegin || beginError || skipOperation || probe.released);
     if (failEnd) throw std::runtime_error("end");
-    co_await out.out(ctx, 99);
+    std::stop_source finalization;
+    co_await sc.collect(ctx.withExternalCancellation(finalization.get_token()), 99);
+    finalization.request_stop();
   }
 };
 struct Operation {
   Probe& probe;
   int count;
   bool fail;
-  boost::asio::awaitable<void> execute(MessageContext ctx, int&, const int&, Handler&, dataquery::Collector<int>& out) {
+  boost::asio::awaitable<void> execute(MessageContext ctx, auto& sc, int&, const int&, Handler&) {
+    expectQueryContext(sc);
     struct Release { Probe& probe; ~Release() { probe.released = true; } } release{probe};
-    for (int i = 0; i < count; ++i) co_await out.out(ctx, int(i));
+    std::stop_source native;
+    const auto work = ctx.withExternalCancellation(native.get_token());
+    for (int i = 0; i < count; ++i) co_await sc.collect(work, int(i));
+    native.request_stop();
     if (fail) throw std::runtime_error("native");
   }
 };
@@ -163,21 +184,19 @@ TEST(QueryLifecycle, EndFailurePropagatesWithoutCallingEndAgain) {
 
 namespace {
 struct WaitingHandler : Handler {
-  boost::asio::awaitable<void> endRequest(MessageContext ctx,
-      QueryEndpointStream<int, int, std::exception_ptr>& stream, State* state,
-      std::exception_ptr error, dataquery::Collector<int>& out,
-      dataquery::Collector<std::exception_ptr>& errors) {
+  boost::asio::awaitable<void> endRequest(MessageContext ctx, dataquery::StreamContext<int, int, std::exception_ptr>& sc, std::exception_ptr error, State* state) {
+    expectQueryContext(sc);
     boost::asio::steady_timer timer(co_await boost::asio::this_coro::executor);
     timer.expires_after(std::chrono::milliseconds(1));
     co_await timer.async_wait(boost::asio::use_awaitable);
-    co_await Handler::endRequest(ctx, stream, state, error, out, errors);
+    co_await Handler::endRequest(ctx, sc, error, state);
   }
 };
 struct WaitingOperation {
   Probe& probe;
   boost::asio::cancellation_signal& cancel;
-  boost::asio::awaitable<void> execute(MessageContext, int&, const int&,
-      WaitingHandler&, dataquery::Collector<int>&) {
+  boost::asio::awaitable<void> execute(MessageContext, auto& sc, int&, const int&, WaitingHandler&) {
+    expectQueryContext(sc);
     struct Release { Probe& probe; ~Release() { probe.released = true; } } release{probe};
     const auto executor = co_await boost::asio::this_coro::executor;
     boost::asio::steady_timer timer(executor);
@@ -263,6 +282,7 @@ struct QueuedStream final : Stream {
         entered.Send();
         co_await release.AsyncWait(ctx.withDeadline(std::chrono::steady_clock::now() + std::chrono::seconds(5)));
       }
+      EXPECT_FALSE(ctx.cancelled()) << "native Query cleanup cancelled queued output";
       delivered.push_back(value.get());
     }
   } slow;
@@ -314,19 +334,19 @@ struct ShutdownGates {
 struct ShutdownHandler : Handler {
   ShutdownGates& gates;
   ShutdownHandler(Probe& probe, ShutdownGates& value) : Handler{probe, false}, gates(value) {}
-  boost::asio::awaitable<void> endRequest(MessageContext ctx,
-      QueryEndpointStream<int, int, std::exception_ptr>& stream, State* state,
-      std::exception_ptr error, dataquery::Collector<int>& out, dataquery::Collector<std::exception_ptr>& errors) {
+  boost::asio::awaitable<void> endRequest(MessageContext ctx, dataquery::StreamContext<int, int, std::exception_ptr>& sc, std::exception_ptr error, State* state) {
+    expectQueryContext(sc);
     EXPECT_TRUE(probe.released);
     gates.endEntered.Send();
     co_await gates.releaseEnd.AsyncWait(ctx);
-    co_await Handler::endRequest(ctx, stream, state, error, out, errors);
+    co_await Handler::endRequest(ctx, sc, error, state);
   }
 };
 struct ShutdownOperation {
   Probe& probe;
   ShutdownGates& gates;
-  boost::asio::awaitable<void> execute(MessageContext ctx, int&, const int&, ShutdownHandler&, dataquery::Collector<int>&) {
+  boost::asio::awaitable<void> execute(MessageContext ctx, auto& sc, int&, const int&, ShutdownHandler&) {
+    expectQueryContext(sc);
     gates.operationEntered.Send();
     co_await gates.releaseOperation.AsyncWait(ctx);
     probe.released = true;
@@ -401,21 +421,22 @@ struct NativeS3Handler {
   using State = int;
   Probe& probe;
   int mode;
-  boost::asio::awaitable<dataquery::BeginRequest<int>> beginRequest(
-      MessageContext context, QueryEndpointStream<int, int, std::exception_ptr>&) {
+  boost::asio::awaitable<dataquery::BeginRequest<int>> beginRequest(MessageContext context, dataquery::StreamContext<int, int, std::exception_ptr>& sc) {
+    expectQueryContext(sc);
     co_return dataquery::BeginRequest<int>{context, 0, {}};
   }
-  boost::asio::awaitable<Aws::S3::Model::GetObjectRequest> buildRequest(MessageContext, int&, const int&) {
+  boost::asio::awaitable<Aws::S3::Model::GetObjectRequest> buildRequest(MessageContext, auto& sc, int&, const int&) {
+    expectQueryContext(sc);
     Aws::S3::Model::GetObjectRequest request;
     request.SetKey(mode == 1 ? "missing" : "body");
     request.SetResponseStreamFactory([this]() -> Aws::IOStream* { return Aws::New<NativeBody>("query-native-body", probe.released); });
     co_return request;
   }
-  boost::asio::awaitable<void> handleResult(MessageContext context, int& count,
-      Aws::S3::Model::GetObjectResult& result, dataquery::Collector<int>& out) {
+  boost::asio::awaitable<void> handleResult(MessageContext context, auto& sc, int& count, Aws::S3::Model::GetObjectResult& result) {
+    expectQueryContext(sc);
     EXPECT_EQ(result.GetContentLength(), 16 * 1024 * 1024);
     ++count;
-    co_await out.out(context, 1);
+    co_await sc.collect(context, 1);
     if (mode == 2) throw std::runtime_error("intentional native body mapper failure");
     if (mode == 3) {
       boost::asio::steady_timer timer(co_await boost::asio::this_coro::executor);
@@ -423,8 +444,8 @@ struct NativeS3Handler {
       co_await timer.async_wait(boost::asio::use_awaitable);
     }
   }
-  boost::asio::awaitable<void> endRequest(MessageContext, QueryEndpointStream<int, int, std::exception_ptr>&,
-      int* state, std::exception_ptr error, dataquery::Collector<int>&, dataquery::Collector<std::exception_ptr>&) {
+  boost::asio::awaitable<void> endRequest(MessageContext, dataquery::StreamContext<int, int, std::exception_ptr>& sc, std::exception_ptr error, int* state) {
+    expectQueryContext(sc);
     ++probe.ends;
     probe.hadError = bool(error);
     EXPECT_TRUE(probe.released) << "native response body retained across EndRequest";
@@ -471,14 +492,12 @@ struct ConcurrentProbe {
 struct ConcurrentHandler {
   using State = int;
   ConcurrentProbe& probe;
-  boost::asio::awaitable<dataquery::BeginRequest<int>> beginRequest(
-      MessageContext ctx, QueryEndpointStream<int, int, std::exception_ptr>&) {
+  boost::asio::awaitable<dataquery::BeginRequest<int>> beginRequest(MessageContext ctx, dataquery::StreamContext<int, int, std::exception_ptr>& sc) {
+    expectQueryContext(sc);
     co_return dataquery::BeginRequest<int>{ctx, probe.next++, {}};
   }
-  boost::asio::awaitable<void> endRequest(MessageContext,
-      QueryEndpointStream<int, int, std::exception_ptr>&, int* state,
-      std::exception_ptr error, dataquery::Collector<int>&,
-      dataquery::Collector<std::exception_ptr>&) {
+  boost::asio::awaitable<void> endRequest(MessageContext, dataquery::StreamContext<int, int, std::exception_ptr>& sc, std::exception_ptr error, int* state) {
+    expectQueryContext(sc);
     if (!state) throw std::runtime_error("missing request state");
     EXPECT_EQ(bool(error), *state % 2 == 1);
     probe.ends.push_back(*state);
@@ -487,8 +506,8 @@ struct ConcurrentHandler {
 };
 struct ConcurrentOperation {
   ConcurrentProbe& probe;
-  boost::asio::awaitable<void> execute(MessageContext ctx, int& state, const int&,
-      ConcurrentHandler&, dataquery::Collector<int>& out) {
+  boost::asio::awaitable<void> execute(MessageContext ctx, auto& sc, int& state, const int&, ConcurrentHandler&) {
+    expectQueryContext(sc);
     struct Release { ConcurrentProbe& probe; ~Release() { ++probe.released; } } release{probe};
     const int original = state;
     ++probe.entered;
@@ -501,7 +520,7 @@ struct ConcurrentOperation {
       co_await timer.async_wait(boost::asio::use_awaitable);
     }
     EXPECT_EQ(state, original);
-    co_await out.out(ctx, int(state));
+    co_await sc.collect(ctx, int(state));
     if (state % 2 == 1) throw std::runtime_error("partial request failure");
   }
 };

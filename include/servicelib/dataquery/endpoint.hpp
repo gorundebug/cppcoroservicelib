@@ -8,27 +8,30 @@
 #include <utility>
 #include <type_traits>
 #include <servicelib/runtime/query.hpp>
+#include <servicelib/runtime/datasink.hpp>
 #include <boost/asio/this_coro.hpp>
 #include <boost/asio/cancellation_state.hpp>
 
 namespace servicelib::dataquery {
 
-// Invocation-scoped result collector; independent of Sink and its lifecycle.
-template <typename Value>
-class Collector final {
+// SDK-owned framework access for one Query invocation. Reuse the common
+// result/error context; retain the actual Query boundary, never a fake Sink.
+// A callback may borrow this context only through EndRequest. Emitted graph work
+// has its own received invocation context and may continue asynchronously.
+template <typename T, typename R, typename E = std::exception_ptr>
+class StreamContext final : public SinkStreamContext<T, R, E> {
  public:
-  using Output = std::function<boost::asio::awaitable<void>(MessageContext, Payload<Value>)>;
-  explicit Collector(Output output) : output_(std::move(output)) {}
-  Collector(const Collector&) = delete;
-  Collector& operator=(const Collector&) = delete;
-  boost::asio::awaitable<void> out(MessageContext context, const Value& value) {
-    co_await output_(std::move(context), Payload<Value>::make(value));
-  }
-  boost::asio::awaitable<void> out(MessageContext context, Value&& value) {
-    co_await output_(std::move(context), Payload<Value>::make(std::move(value)));
-  }
+  using Base = SinkStreamContext<T, R, E>;
+  StreamContext(QueryEndpointStream<T, R, E>& stream,
+                typename Base::ResultOutput result, typename Base::ErrorOutput error)
+      : Base(std::move(result), std::move(error)), stream_(stream) {}
+  StreamContext(const StreamContext&) = delete;
+  StreamContext& operator=(const StreamContext&) = delete;
+  [[nodiscard]] QueryEndpointStream<T, R, E>& stream() const noexcept { return stream_; }
+  [[nodiscard]] IServiceEnvironment& environment() const { return stream_.environment(); }
+  [[nodiscard]] log::Logger& logger() const { return environment().getLogger(); }
  private:
-  Output output_;
+  QueryEndpointStream<T, R, E>& stream_;
 };
 
 template <typename HandlerState>
@@ -41,7 +44,7 @@ struct BeginRequest final {
 // Handler supplies State, beginRequest and endRequest. Operation executes native
 // I/O and closes its cursor/body before returning, including when it throws.
 // End receives nullptr only if beginRequest throws before returning state.
-// Both collectors remain valid only through endRequest; no completion is emitted.
+// StreamContext is supplied in every callback; no completion is emitted automatically.
 template <typename T, typename R, typename E, typename Handler, typename Operation>
 class Endpoint final {
  public:
@@ -51,30 +54,31 @@ class Endpoint final {
 
   boost::asio::awaitable<void> consume(MessageContext context, Payload<T> payload) {
     EndpointMetrics::Request observation(metrics_);
-    auto output = stream_.resultOutput();
-    if (metrics_.enabled()) output = [this, emit = std::move(output)](MessageContext context, Payload<R> result) -> boost::asio::awaitable<void> {
-      metrics_.result();
-      co_await emit(std::move(context), std::move(result));
-    };
-    Collector<R> out(std::move(output));
-    Collector<E> errors(stream_.errorOutput());
+    // Native deadlines/cancellation bound IO, not the queued graph lifetime.
+    const auto invocation = context;
+    StreamContext<T, R, E> sc(stream_, [this, emit = stream_.resultOutput(), invocation](MessageContext, Payload<R> result) -> boost::asio::awaitable<void> {
+          metrics_.result();
+          co_await emit(invocation, std::move(result));
+        },
+        [emit = stream_.errorOutput(), invocation](MessageContext, Payload<E> error) -> boost::asio::awaitable<void> {
+          co_await emit(invocation, std::move(error));
+        });
     std::optional<BeginRequest<State>> begun;
     std::exception_ptr error;
     try {
-      begun.emplace(co_await handler_.beginRequest(context, stream_));
+      begun.emplace(co_await handler_.beginRequest(context, sc));
       context = begun->context;
       error = begun->error;
       if (!error) {
         if (context.cancelled()) throw std::system_error(std::make_error_code(std::errc::operation_canceled), "Query cancelled");
-        co_await operation_.execute(context, begun->state, payload.get(), handler_, out);
+        co_await operation_.execute(context, sc, begun->state, payload.get(), handler_);
       }
     } catch (...) {
       error = std::current_exception();
     }
     observation.outcome(error, context.cancelled());
     co_await boost::asio::this_coro::reset_cancellation_state(boost::asio::disable_cancellation());
-    co_await handler_.endRequest(context, stream_, begun ? &begun->state : nullptr,
-                             error, out, errors);
+    co_await handler_.endRequest(context, sc, error, begun ? &begun->state : nullptr);
   }
  private:
   QueryEndpointStream<T, R, E>& stream_;

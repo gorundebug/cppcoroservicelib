@@ -22,15 +22,15 @@ class Operation final {
     if (!pool_ || timeout_ < std::chrono::milliseconds::zero())
       throw std::invalid_argument("PostgreSQL Query requires pool and nonnegative operation timeout");
   }
-  template <typename State, typename T, typename Handler, typename R>
-  boost::asio::awaitable<void> execute(MessageContext context, State& state, const T& input,
-                                      Handler& handler, Collector<R>& out) {
+  template <typename State, typename T, typename Handler, typename R, typename E>
+  boost::asio::awaitable<void> execute(MessageContext context, StreamContext<T, R, E>& sc, State& state, const T& input,
+                                      Handler& handler) {
     context = detail::operationContext(std::move(context), timeout_);
-    auto statement = co_await handler.buildQuery(context, state, input);
+    auto statement = co_await handler.buildQuery(context, sc, state, input);
     auto lease = co_await pool_->acquire(context);
     auto receive = [&](PGresult& result) -> boost::asio::awaitable<void> {
-      if constexpr (IsRows) co_await handler.handleRow(context, state, result, out);
-      else co_await handler.handleResult(context, state, result, out);
+      if constexpr (IsRows) co_await handler.handleRow(context, sc, state, result);
+      else co_await handler.handleResult(context, sc, state, result);
     };
     Readiness readiness;
     co_await lease.connection().query(context, statement, IsRows, readiness, receive);

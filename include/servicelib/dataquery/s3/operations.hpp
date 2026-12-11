@@ -114,17 +114,17 @@ class Operation final {
     if (!client_ || timeout_ <= std::chrono::milliseconds::zero())
       throw std::invalid_argument("S3 Query requires client and positive timeout");
   }
-  template <typename State, typename T, typename Handler, typename R>
-  boost::asio::awaitable<void> execute(MessageContext context, State& state, const T& input,
-                                      Handler& handler, Collector<R>& out) {
+  template <typename State, typename T, typename Handler, typename R, typename E>
+  boost::asio::awaitable<void> execute(MessageContext context, StreamContext<T, R, E>& sc, State& state, const T& input,
+                                      Handler& handler) {
     context = detail::operationContext(std::move(context), timeout_);
     detail::checkContext(context);
-    typename Native::Request request = co_await handler.buildRequest(context, state, input);
+    typename Native::Request request = co_await handler.buildRequest(context, sc, state, input);
     if (!bucket_.empty()) request.SetBucket(bucket_.c_str());
     auto outcome = co_await detail::request<typename Native::Outcome>(context, std::move(request),
         [client = client_](const auto& request, auto callback) { Native::start(*client, request, std::move(callback)); });
     detail::checkContext(context);
-    co_await handler.handleResult(context, state, outcome->GetResult(), out);
+    co_await handler.handleResult(context, sc, state, outcome->GetResult());
     detail::checkContext(context);
     // Outcome/body destruction happens before Endpoint calls EndRequest.
   }
@@ -146,19 +146,19 @@ class ListObjects final {
     if (!client_ || timeout_ <= std::chrono::milliseconds::zero())
       throw std::invalid_argument("S3 listing requires client and positive timeout");
   }
-  template <typename State, typename T, typename Handler, typename R>
-  boost::asio::awaitable<void> execute(MessageContext context, State& state, const T& input,
-                                      Handler& handler, Collector<R>& out) {
+  template <typename State, typename T, typename Handler, typename R, typename E>
+  boost::asio::awaitable<void> execute(MessageContext context, StreamContext<T, R, E>& sc, State& state, const T& input,
+                                      Handler& handler) {
     context = detail::operationContext(std::move(context), timeout_);
     detail::checkContext(context);
-    Aws::S3::Model::ListObjectsV2Request request = co_await handler.buildRequest(context, state, input);
+    Aws::S3::Model::ListObjectsV2Request request = co_await handler.buildRequest(context, sc, state, input);
     if (!bucket_.empty()) request.SetBucket(bucket_.c_str());
     for (;;) {
       auto outcome = co_await detail::request<Aws::S3::Model::ListObjectsV2Outcome>(context, request,
           [client = client_](const auto& request, auto callback) { client->ListObjectsV2Async(request, std::move(callback)); });
       auto& page = outcome->GetResult();
       detail::checkContext(context);
-      co_await handler.handlePage(context, state, page, out);
+      co_await handler.handlePage(context, sc, state, page);
       detail::checkContext(context);
       if (!page.GetIsTruncated()) co_return;
       const auto& next = page.GetNextContinuationToken();

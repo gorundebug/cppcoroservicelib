@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <array>
 #include <algorithm>
+#include "query_test_stream.hpp"
 
 namespace {
 namespace s3 = servicelib::dataquery::s3;
@@ -18,11 +19,10 @@ struct Probe {
   int mapped = 0;
   bool fail = false;
   std::vector<std::string> keys;
-  boost::asio::awaitable<Request> buildRequest(servicelib::MessageContext, int&, const std::string&) {
+  boost::asio::awaitable<Request> buildRequest(servicelib::MessageContext, auto&, int&, const std::string&) {
     co_return request;
   }
-  boost::asio::awaitable<void> handleResult(servicelib::MessageContext, int&, auto& result,
-      servicelib::dataquery::Collector<std::string>&) {
+  boost::asio::awaitable<void> handleResult(servicelib::MessageContext, auto&, int&, auto& result) {
     ++mapped;
     EXPECT_EQ(result.GetContentLength(), 0);
     if constexpr (requires { result.GetBody(); }) {
@@ -30,8 +30,7 @@ struct Probe {
     }
     co_return;
   }
-  boost::asio::awaitable<void> handlePage(servicelib::MessageContext, int&,
-      const Aws::S3::Model::ListObjectsV2Result& result, servicelib::dataquery::Collector<std::string>&) {
+  boost::asio::awaitable<void> handlePage(servicelib::MessageContext, auto&, int&, const Aws::S3::Model::ListObjectsV2Result& result) {
     ++mapped;
     for (const auto& object : result.GetContents()) keys.emplace_back(object.GetKey().c_str());
     if (fail) throw std::runtime_error("intentional page mapper failure");
@@ -42,8 +41,8 @@ boost::asio::awaitable<void> edges(std::shared_ptr<Aws::S3::S3Client> client) {
   servicelib::MessageContext context;
   int state = 0;
   std::string input;
-  servicelib::dataquery::Collector<std::string> out(
-      [](servicelib::MessageContext, servicelib::Payload<std::string>) -> boost::asio::awaitable<void> { co_return; });
+  query_test::Stream<std::string, std::string> stream;
+  servicelib::dataquery::StreamContext<std::string, std::string> sc(stream, stream.resultOutput(), stream.errorOutput());
   s3::GetObject get(client, 5s, "query-edges");
   s3::HeadObject head(client, 5s, "query-edges");
   for (bool missing : {false, true}) {
@@ -52,9 +51,9 @@ boost::asio::awaitable<void> edges(std::shared_ptr<Aws::S3::S3Client> client) {
     g.request.SetKey(missing ? "absent" : "one");
     h.request.SetKey(missing ? "absent" : "one");
     bool getFailed = false, headFailed = false;
-    try { co_await get.execute(context, state, input, g, out); }
+    try { co_await get.execute(context, sc, state, input, g); }
     catch (const s3::Error& error) { getFailed = true; EXPECT_EQ(static_cast<int>(error.native().GetResponseCode()), 404); }
-    try { co_await head.execute(context, state, input, h, out); }
+    try { co_await head.execute(context, sc, state, input, h); }
     catch (const s3::Error& error) { headFailed = true; EXPECT_EQ(static_cast<int>(error.native().GetResponseCode()), 404); }
     EXPECT_EQ(getFailed, missing); EXPECT_EQ(headFailed, missing);
     EXPECT_EQ(g.mapped, missing ? 0 : 1); EXPECT_EQ(h.mapped, missing ? 0 : 1);
@@ -64,7 +63,7 @@ boost::asio::awaitable<void> edges(std::shared_ptr<Aws::S3::S3Client> client) {
     Probe<Aws::S3::Model::ListObjectsV2Request> p;
     p.request.SetMaxKeys(1); p.fail = fail;
     bool failed = false;
-    try { co_await list.execute(context, state, input, p, out); }
+    try { co_await list.execute(context, sc, state, input, p); }
     catch (const std::runtime_error&) { failed = true; }
     EXPECT_EQ(failed, fail);
     if (fail) { EXPECT_EQ(p.mapped, 1); EXPECT_EQ(p.keys.size(), 1); }
@@ -75,7 +74,7 @@ boost::asio::awaitable<void> edges(std::shared_ptr<Aws::S3::S3Client> client) {
   }
   Probe<Aws::S3::Model::ListObjectsV2Request> empty;
   empty.request.SetPrefix("absent/"); empty.request.SetMaxKeys(1);
-  co_await list.execute(context, state, input, empty, out);
+  co_await list.execute(context, sc, state, input, empty);
   EXPECT_EQ(empty.mapped, 1); EXPECT_TRUE(empty.keys.empty());
 }
 TEST(QueryS3Native, EmptyMissingPaginationAndPartialMapperFailure) {
@@ -103,14 +102,12 @@ struct LargeProbe {
   bool fail = false;
   int mapped = 0;
   std::size_t received = 0;
-  boost::asio::awaitable<Aws::S3::Model::GetObjectRequest> buildRequest(
-      servicelib::MessageContext, int&, const std::string&) {
+  boost::asio::awaitable<Aws::S3::Model::GetObjectRequest> buildRequest(servicelib::MessageContext, auto&, int&, const std::string&) {
     Aws::S3::Model::GetObjectRequest request;
     request.SetKey("large");
     co_return request;
   }
-  boost::asio::awaitable<void> handleResult(servicelib::MessageContext, int&,
-      Aws::S3::Model::GetObjectResult& result, servicelib::dataquery::Collector<std::string>&) {
+  boost::asio::awaitable<void> handleResult(servicelib::MessageContext, auto&, int&, Aws::S3::Model::GetObjectResult& result) {
     ++mapped;
     EXPECT_EQ(result.GetContentLength(), 16 * 1024 * 1024);
     std::array<char, 32768> buffer;
@@ -128,12 +125,12 @@ struct LargeProbe {
 boost::asio::awaitable<void> largeBodies(std::shared_ptr<Aws::S3::S3Client> client) {
   s3::GetObject get(client, 10s, "query-large");
   int state = 0;
-  servicelib::dataquery::Collector<std::string> out(
-      [](servicelib::MessageContext, servicelib::Payload<std::string>) -> boost::asio::awaitable<void> { co_return; });
+  query_test::Stream<std::string, std::string> stream;
+  servicelib::dataquery::StreamContext<std::string, std::string> sc(stream, stream.resultOutput(), stream.errorOutput());
   for (bool fail : {false, true, false}) {
     LargeProbe probe; probe.fail = fail;
     bool failed = false;
-    try { co_await get.execute(servicelib::MessageContext{}, state, std::string{}, probe, out); }
+    try { co_await get.execute(servicelib::MessageContext{}, sc, state, std::string{}, probe); }
     catch (const std::runtime_error&) { failed = true; }
     EXPECT_EQ(failed, fail);
     EXPECT_EQ(probe.mapped, 1);
@@ -153,7 +150,7 @@ TEST(QueryS3Native, LargeBodyMappingFailureAndClientReuse) {
   request.SetBucket("query-large"); request.SetKey("large");
   auto body = Aws::MakeShared<Aws::StringStream>("query-large-test");
   const std::string chunk(65536, 'x');
-  for (int i = 0; i < 256; ++i) body->write(chunk.data(), chunk.size());
+  for (int i = 0; i < 256; ++i) body->write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
   request.SetBody(body);
   ASSERT_TRUE(client->PutObject(request).IsSuccess());
   boost::asio::io_context io;
