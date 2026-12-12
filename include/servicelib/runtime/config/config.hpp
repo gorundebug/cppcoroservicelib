@@ -8,6 +8,7 @@
 #pragma once
 
 #include <atomic>
+#include <servicelib/runtime/config/listeners.hpp>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -329,8 +330,24 @@ class RuntimeConfig {
 // in-flight lookup.
 class RuntimeConfigRegistry final {
  public:
-  static void Publish(std::shared_ptr<const RuntimeConfig> config) noexcept {
-    current_.store(std::move(config), std::memory_order_release);
+  static void Publish(std::shared_ptr<const RuntimeConfig> config) {
+    const std::lock_guard publication(publication_mutex_);
+    current_.store(config, std::memory_order_release);
+    if (!config) return;
+    std::vector<std::shared_ptr<detail::ConfigListenerGroup>> groups;
+    {
+      const std::lock_guard lock(listeners_mutex_);
+      for (auto it = listeners_.begin(); it != listeners_.end();) {
+        if (auto group = it->lock()) { groups.push_back(std::move(group)); ++it; }
+        else { it = listeners_.erase(it); }
+      }
+    }
+    for (const auto& group : groups) group->Notify(config);
+  }
+
+  static void RegisterListenerGroup(const std::shared_ptr<detail::ConfigListenerGroup>& group) {
+    const std::lock_guard lock(listeners_mutex_);
+    listeners_.push_back(group);
   }
 
   static std::shared_ptr<const RuntimeConfig> Snapshot() noexcept {
@@ -339,6 +356,9 @@ class RuntimeConfigRegistry final {
 
  private:
   inline static std::atomic<std::shared_ptr<const RuntimeConfig>> current_;
+  inline static std::mutex publication_mutex_;
+  inline static std::mutex listeners_mutex_;
+  inline static std::vector<std::weak_ptr<detail::ConfigListenerGroup>> listeners_;
 };
 
 // Keeps the concrete generated configuration and all RuntimeConfig indices in

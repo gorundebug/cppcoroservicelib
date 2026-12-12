@@ -29,7 +29,23 @@ class StreamBase;
 // snapshots so a concurrent reload cannot invalidate a borrowed pointer.
 class IServiceEnvironment {
  public:
-  virtual ~IServiceEnvironment() = default;
+  virtual ~IServiceEnvironment() { closeConfigListeners(); }
+
+  // Synchronous service-lifetime notification; registration does not replay the
+  // initial config already supplied to the maker. No unsubscribe handle is needed.
+  void registerConfigListener(config::ConfigListener listener) {
+    if (!listener) throw std::invalid_argument("empty config listener");
+    std::call_once(config_listener_registration_, [this] {
+      config::RuntimeConfigRegistry::RegisterListenerGroup(config_listeners_);
+    });
+    config_listeners_->Add([this, listener = std::move(listener)](auto snapshot) {
+      try { listener(std::move(snapshot)); }
+      catch (const std::exception& error) {
+        getLogger().warn("config listener failed", {log::Field::Err(error)});
+      }
+      catch (...) { getLogger().warn("config listener failed"); }
+    });
+  }
 
   virtual std::shared_ptr<const config::RuntimeConfig>
   getRuntimeConfigSnapshot() const = 0;
@@ -48,6 +64,14 @@ class IServiceEnvironment {
   virtual metrics::Metrics& getMetrics() = 0;
   // Nullable: no tracing configured for this service.
   virtual tracing::Tracing* getTracing() = 0;
+
+ protected:
+  void closeConfigListeners() { config_listeners_->Close(); }
+
+ private:
+  std::once_flag config_listener_registration_;
+  std::shared_ptr<config::detail::ConfigListenerGroup> config_listeners_ =
+      std::make_shared<config::detail::ConfigListenerGroup>();
 };
 
 // Graph execution facilities layered on top of IServiceEnvironment. Go

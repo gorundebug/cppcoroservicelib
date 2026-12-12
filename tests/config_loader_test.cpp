@@ -165,7 +165,39 @@ Loader MakeLoader(const std::filesystem::path& base,
 
 }  // namespace
 
+void TestConfigListenerPublication() {
+
+  using namespace servicelib::config;
+  const auto initial = detail::MakeRuntimeConfigSnapshot(std::make_shared<const TestConfig>());
+  const auto next = detail::MakeRuntimeConfigSnapshot(std::make_shared<const TestConfig>());
+  RuntimeConfigRegistry::Publish(initial);
+  auto group = std::make_shared<detail::ConfigListenerGroup>();
+  RuntimeConfigRegistry::RegisterListenerGroup(group);
+  std::vector<std::string> calls;
+  group->Add([&](auto snapshot) {
+    assert(snapshot == next);
+    assert(RuntimeConfigRegistry::Snapshot() == snapshot);
+    calls.push_back("first");
+    group->Add([&](auto) { calls.push_back("late"); });
+  });
+  group->Add([](auto) { throw std::runtime_error("observer failure"); });
+  group->Add([&](auto) { calls.push_back("last"); });
+  assert(calls.empty());
+  assert(RuntimeConfigRegistry::Snapshot() == initial);
+  RuntimeConfigRegistry::Publish(next);
+  assert((calls == std::vector<std::string>{"first", "last"}));
+  calls.clear();
+  RuntimeConfigRegistry::Publish(next);
+  assert((calls == std::vector<std::string>{"first", "last", "late"}));
+  group->Close();
+  calls.clear();
+  RuntimeConfigRegistry::Publish(initial);
+  assert(calls.empty());
+  RuntimeConfigRegistry::Publish(nullptr);
+}
+
 int main() {
+  TestConfigListenerPublication();
   using servicelib::api::DataConnectorImplementation;
   const auto ParseImplementation = [](std::string_view value) {
     return servicelib::config::YamlValue(YAML::Load(std::string(value)))

@@ -749,6 +749,7 @@ class ServiceApp
   }
 
   [[nodiscard]] boost::asio::awaitable<void> stop(Context context) {
+    this->closeConfigListeners();
     co_await boost::asio::this_coro::reset_cancellation_state(
         boost::asio::disable_cancellation());
     if (const auto service = this->getServiceConfigSnapshot();
