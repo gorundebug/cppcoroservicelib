@@ -6,6 +6,8 @@
 #include <stop_token>
 #include <thread>
 #include <vector>
+#include <boost/asio/co_spawn.hpp>
+#include <boost/asio/use_future.hpp>
 #include <servicelib/runtime/environment/environment.hpp>
 #include <servicelib/transformation/streams.hpp>
 #include "test_async.hpp"
@@ -52,6 +54,38 @@ class Environment final : public servicelib::IRuntimeEnvironment {
   std::shared_ptr<const servicelib::config::RuntimeConfig> runtime_;
 };
 
+template <typename Body>
+class ScheduleHandler final {
+ public:
+  using State = int;
+  Body body;
+  std::atomic<unsigned>& ends;
+
+  boost::asio::awaitable<servicelib::BeginResult<State>> beginRequest(
+      servicelib::MessageContext context, auto& sc) const {
+    EXPECT_EQ(sc.stream().getName(), "maintenance");
+    EXPECT_EQ(&sc.logger(), &sc.environment().getLogger());
+    EXPECT_NE(sc.environment().getRuntimeConfigSnapshot(), nullptr);
+    co_return servicelib::BeginResult<State>{std::move(context), 42};
+  }
+
+  boost::asio::awaitable<void> consumeMessage(
+      servicelib::MessageContext context, auto& sc, State& state,
+      const servicelib::ScheduleTrigger& trigger) const {
+    EXPECT_EQ(state, 42);
+    EXPECT_EQ(sc.stream().getEndpointId(), 1);
+    co_await body(std::move(context), trigger);
+  }
+
+  boost::asio::awaitable<void> endRequest(
+      servicelib::MessageContext, auto& sc, std::exception_ptr, State& state) const {
+    EXPECT_EQ(state, 42);
+    EXPECT_EQ(sc.stream().getName(), "maintenance");
+    ends.fetch_add(1);
+    co_return;
+  }
+};
+
 class DirectContext final {
  public:
   struct InputInvocation {};
@@ -86,13 +120,13 @@ TEST(CronDataSource, IntervalSourceUsesCorrelatedResultAndPreservesOwner) {
   const auto owner = servicelib::Context{}.withStopToken(cancellation.get_token())
                          .bounded(seconds{5}).withSampling(true);
   std::atomic<unsigned> calls{0};
+  std::atomic<unsigned> ends{0};
   std::mutex mutex;
   std::vector<system_clock::time_point> scheduled;
   std::vector<std::string> streamIds;
   servicelib::detail::SingleUseEvent release;
   auto function = [&](servicelib::MessageContext context,
-                      const servicelib::ScheduleTrigger& trigger,
-                      [[maybe_unused]] auto collector) -> boost::asio::awaitable<void> {
+                      const servicelib::ScheduleTrigger& trigger) -> boost::asio::awaitable<void> {
     EXPECT_EQ(context.deadline(), owner.deadline());
     EXPECT_TRUE(context.samplingEnabled());
     EXPECT_FALSE(context.streamId().empty());
@@ -104,12 +138,18 @@ TEST(CronDataSource, IntervalSourceUsesCorrelatedResultAndPreservesOwner) {
     }
     const auto invocation = calls.fetch_add(1);
     if (invocation == 2) {
-      co_await release.AsyncWait();
+      servicelib::detail::ParallelExecutorRegistry::Post(
+          [context, result = result.get(), &release]() -> boost::asio::awaitable<void> {
+            co_await release.AsyncWait();
+            co_await result->consume(context, servicelib::Payload<int>::make(1));
+          });
+      co_return;
     }
     // Complete via Input's real result link, not ResultWaiter test internals.
     co_await result->consume(context, servicelib::Payload<int>::make(1));
   };
-  auto endpoint = servicelib::datasource::cron::Endpoint::make(environment, *input, function);
+  ScheduleHandler handler{function, ends};
+  auto endpoint = servicelib::datasource::cron::Endpoint::make(environment, *input, handler);
   auto source = servicelib::datasource::cron::LibcronDataSource::make(environment, 1);
   source->addEndpoint(endpoint);
   const auto run = [](boost::asio::awaitable<void> operation) {
@@ -127,6 +167,7 @@ TEST(CronDataSource, IntervalSourceUsesCorrelatedResultAndPreservesOwner) {
   EXPECT_TRUE(waitForCalls(3));
   std::this_thread::sleep_for(milliseconds{250});
   EXPECT_EQ(calls.load(), 3U);
+  EXPECT_EQ(ends.load(), 2U);  // Consume returned; the graph has not replied.
   EXPECT_THROW(run(source->stop(servicelib::Context{}.bounded(milliseconds{5}))), std::runtime_error);
   EXPECT_THROW(run(source->start(owner)), std::logic_error);
   release.Send();
@@ -139,6 +180,7 @@ TEST(CronDataSource, IntervalSourceUsesCorrelatedResultAndPreservesOwner) {
   const auto stoppedCalls = calls.load();
   std::this_thread::sleep_for(milliseconds{120});
   EXPECT_EQ(calls.load(), stoppedCalls);
+  EXPECT_EQ(ends.load(), calls.load());
   std::lock_guard lock(mutex);
   ASSERT_GE(scheduled.size(), 6U);
   for (std::size_t index = 1; index < scheduled.size(); ++index) {

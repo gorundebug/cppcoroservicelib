@@ -8,6 +8,9 @@
 #pragma once
 
 #include <functional>
+#include <atomic>
+#include <optional>
+#include <system_error>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -21,6 +24,9 @@
 #include <servicelib/runtime/environment.hpp>
 #include <servicelib/runtime/payload.hpp>
 #include <servicelib/runtime/schedule.hpp>
+#include <servicelib/datasource/cron/context.hpp>
+#include <boost/asio/this_coro.hpp>
+#include <boost/asio/cancellation_state.hpp>
 
 namespace servicelib {
 template <typename T, typename R, typename E, typename Context>
@@ -85,9 +91,18 @@ class ResultWaiter final {
   }
 
   boost::asio::awaitable<void> wait(std::string streamId,
-                                    std::shared_ptr<Pending> pending) {
+                                    std::shared_ptr<Pending> pending,
+                                    const Context* context = nullptr) {
     try {
-      co_await pending->completed.AsyncWait();
+      if (context) {
+        co_await pending->completed.AsyncWait(*context);
+      } else {
+        co_await pending->completed.AsyncWait();
+      }
+      if (!pending->completed.IsReady()) {
+        throw std::system_error(std::make_error_code(std::errc::operation_canceled),
+                                "cron result wait cancelled or expired");
+      }
     } catch (...) {
       erase(streamId, pending);
       throw;
@@ -112,22 +127,6 @@ class ResultWaiter final {
   std::unordered_map<std::string, std::shared_ptr<Pending>> pending_;
 };
 
-template <typename T, typename InputStreamType>
-class ScheduleCollector final {
- public:
-  explicit ScheduleCollector(InputStreamType& input) noexcept : input_(input) {}
-
-  boost::asio::awaitable<void> out(MessageContext context, T&& value) {
-    return input_.consume(std::move(context), Payload<T>::make(std::move(value)));
-  }
-
-  boost::asio::awaitable<void> out(MessageContext context, const T& value) {
-    return input_.consume(std::move(context), Payload<T>::make(value));
-  }
-
- private:
-  InputStreamType& input_;
-};
 
 }  // namespace detail
 
@@ -139,28 +138,47 @@ class Endpoint final {
  public:
   using Output = std::function<boost::asio::awaitable<void>(MessageContext, Payload<ScheduleTrigger>)>;
 
-  template <typename T, typename R, typename E, typename StreamContext,
+  template <typename T, typename R, typename E, typename ExecutionContext,
             typename Function>
   static std::shared_ptr<Endpoint> make(IServiceEnvironment& environment,
-                                        InputStream<T, R, E, StreamContext>& input,
+                                        InputStream<T, R, E, ExecutionContext>& input,
                                         Function& function) {
-    using InputStreamType = InputStream<T, R, E, StreamContext>;
+    using InputStreamType = InputStream<T, R, E, ExecutionContext>;
     const bool hasResult = input.getResultStream() != nullptr;
     auto waiter = std::make_shared<detail::ResultWaiter>();
     auto endpoint = std::shared_ptr<Endpoint>(new Endpoint(
         environment, input.getEndpointId(), hasResult, waiter,
-        [input = &input, function = &function, waiter, hasResult](
+        [input = &input, function = &function, waiter, hasResult, &environment](
             MessageContext context, Payload<ScheduleTrigger> trigger) -> boost::asio::awaitable<void> {
+          std::atomic<bool> accepting{true};
+          StreamContext<InputStreamType, T, R, E> sc(
+              *input, environment,
+              [input, &accepting](MessageContext work, Payload<T> value) -> boost::asio::awaitable<void> {
+                if (accepting.load()) co_await input->consume(std::move(work), std::move(value));
+              },
+              [input, &accepting](MessageContext work, Payload<E> value) -> boost::asio::awaitable<void> {
+                if (accepting.load()) co_await input->getErrorStream().emit(std::move(work), std::move(value));
+              });
+          // As with other source endpoints, a rejected Begin owns its partial cleanup.
+          auto begun = co_await function->beginRequest(context, sc);
+          context = begun.context;
           const std::string streamId{context.streamId()};
-          auto pending = hasResult ? waiter->begin(streamId) : nullptr;
-          detail::ScheduleCollector<T, InputStreamType> out(*input);
+          std::shared_ptr<detail::ResultWaiter::Pending> pending;
+          std::exception_ptr failure;
           try {
-            co_await (*function)(std::move(context), trigger.get(), std::move(out));
-            if (pending) co_await waiter->wait(streamId, pending);
+            if (context.cancelled()) throw std::system_error(
+                std::make_error_code(std::errc::operation_canceled), "cron request cancelled");
+            if (hasResult) pending = waiter->begin(streamId);
+            co_await function->consumeMessage(context, sc, begun.state, trigger.get());
+            if (pending) co_await waiter->wait(streamId, pending, &context);
           } catch (...) {
             if (pending) waiter->cancel(streamId, pending);
-            throw;
+            failure = std::current_exception();
           }
+          accepting.store(false);
+          co_await boost::asio::this_coro::reset_cancellation_state(boost::asio::disable_cancellation());
+          co_await function->endRequest(context, sc, failure, begun.state);
+          if (failure) std::rethrow_exception(failure);
         }));
     if (hasResult) {
       input.setResultConsumer(

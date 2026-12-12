@@ -123,6 +123,29 @@ TEST(CronDataSource, CorrelatedWaitDoesNotOccupyExecutorWorkers) {
   EXPECT_TRUE(delivered.WaitForEvent());
 }
 
+TEST(CronDataSource, CorrelatedWaitHonorsRequestCancellationAndDeadline) {
+  test_async::AsioRuntime runtime;
+  servicelib::datasource::cron::detail::ResultWaiter waiter;
+  std::stop_source stop;
+  const auto cancelled = servicelib::Context{}.withStopToken(stop.get_token());
+  stop.request_stop();
+  const auto expired = servicelib::Context{}.withDeadline(
+      std::chrono::steady_clock::now());
+  for (const auto* context : {&cancelled, &expired}) {
+    auto pending = waiter.begin("retry");
+    EXPECT_THROW(boost::asio::co_spawn(
+        servicelib::detail::ParallelExecutorRegistry::Get(),
+        waiter.wait("retry", pending, context), boost::asio::use_future).get(),
+        std::system_error);
+    // A previous cancelled request does not poison the next registration.
+    pending = waiter.begin("retry");
+    static_cast<void>(waiter.complete("retry"));
+    EXPECT_NO_THROW(boost::asio::co_spawn(
+        servicelib::detail::ParallelExecutorRegistry::Get(),
+        waiter.wait("retry", pending, context), boost::asio::use_future).get());
+  }
+}
+
 TEST(CronDataSource, OccurrencePreservesOwnerDeadlineSamplingAndCancellation) {
   std::stop_source stop;
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
