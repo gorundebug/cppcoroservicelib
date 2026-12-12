@@ -20,11 +20,15 @@
 #include <servicelib/runtime/common.hpp>
 #include <servicelib/runtime/config/config.hpp>
 #include <servicelib/runtime/environment/log/log.hpp>
+#include <servicelib/runtime/environment/environment.hpp>
 #include <servicelib/runtime/environment/metrics/metrics.hpp>
 #include <servicelib/runtime/environment/tracing/tracing.hpp>
 #include <servicelib/runtime/payload.hpp>
 
 namespace servicelib {
+
+class StreamBase;
+class IServiceEnvironment;
 
 template <typename TEnvironment>
 [[nodiscard]] MessageContext ApplyDataSourceEndpointTracing(
@@ -54,6 +58,31 @@ class SourceStreamContext final {
     if (!output_) {
       throw std::invalid_argument("datasource output is empty");
     }
+  }
+
+  // Called by the SDK input adapter before activation. Graph and environment
+  // outlive the endpoint; no request-state copy or application registration is
+  // necessary. Collector-only adapters deliberately have no graph metadata.
+  void bindStream(StreamBase& stream, IServiceEnvironment& environment) {
+    if (stream_ || environment_) {
+      throw std::logic_error("datasource stream context already bound");
+    }
+    stream_ = &stream;
+    environment_ = &environment;
+  }
+
+  [[nodiscard]] StreamBase& stream() const {
+    if (!stream_) throw std::logic_error("datasource has no input stream");
+    return *stream_;
+  }
+
+  [[nodiscard]] IServiceEnvironment& environment() const {
+    if (!environment_) throw std::logic_error("datasource has no environment");
+    return *environment_;
+  }
+
+  [[nodiscard]] log::Logger& logger() const {
+    return environment().getLogger();
   }
 
   [[nodiscard]] boost::asio::awaitable<void> collect(MessageContext context, Payload<T> payload) const {
@@ -91,6 +120,8 @@ class SourceStreamContext final {
   }
 
  private:
+  StreamBase* stream_{nullptr};
+  IServiceEnvironment* environment_{nullptr};
   Output output_;
   ErrorOutput errorOutput_;
 };

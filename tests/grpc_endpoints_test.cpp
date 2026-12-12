@@ -3236,3 +3236,5 @@ TEST(GrpcDataSink, ClientStreamingMessagesPreserveRpcContext) {
 TEST(GrpcDataSink, BidiStreamingMessagesPreserveRpcContext) {
   CheckStreamingRpcContext<true>();
 }
+
+#include "grpc_stream_metadata_test.hpp"
