@@ -230,16 +230,36 @@ namespace {
 struct SourceHandler {
   using State = int;
   using Stream = SourceStreamContext<std::string, std::string>;
-  int concurrency(Stream&) { return 1; }
+  IServiceEnvironment& expectedEnvironment;
+  StreamBase& expectedInput;
+  std::atomic<unsigned>& callbacks;
+  void check(Stream& stream, unsigned callback) const {
+    EXPECT_EQ(&stream.stream(), &expectedInput);
+    EXPECT_EQ(&stream.environment(), &expectedEnvironment);
+    EXPECT_EQ(&stream.logger(), &expectedEnvironment.getLogger());
+    callbacks.fetch_or(callback);
+  }
+  int concurrency(Stream& stream) { check(stream, 1U); return 1; }
   asio::awaitable<void> onError(MessageContext, Stream&, std::exception_ptr) { co_return; }
-  asio::awaitable<BeginResult<State>> beginRequest(MessageContext context, Stream&) { co_return BeginResult<State>{context, 0}; }
+  asio::awaitable<BeginResult<State>> beginRequest(MessageContext context, Stream& stream) {
+    check(stream, 2U);
+    co_return BeginResult<State>{context, 0};
+  }
   asio::awaitable<void> consumeMessage(MessageContext context, Stream& stream, State&, const nats::Message& message,
       datasource::nats::ResultContext<State, std::string, std::string, std::exception_ptr> result) {
+    check(stream, 4U);
     co_await stream.collect(context, message.value());
     result.done(); // Deliberately never ACK here: pipeline completion is separate.
   }
-  asio::awaitable<std::string> getMessageId(MessageContext, Stream&, State&, const std::string& value) { co_return value; }
-  asio::awaitable<void> endRequest(MessageContext, Stream&, std::exception_ptr, State&) { co_return; }
+  asio::awaitable<std::string> getMessageId(MessageContext, Stream& stream, State&, const std::string& value) {
+    check(stream, 8U);
+    co_return value;
+  }
+  asio::awaitable<void> endRequest(MessageContext, Stream& stream, std::exception_ptr error, State&) {
+    check(stream, 16U);
+    EXPECT_FALSE(error);
+    co_return;
+  }
 };
 struct SinkHandler {
   using State = int;
@@ -365,7 +385,9 @@ TEST_F(NatsBroker, ConnectedSourceSinkLifecycleAndTracing) {
     auto connection = config(false);
     nats::Client sourceClient(connection), sinkClient(connection);
     using Source = datasource::nats::Endpoint<std::string, std::string, SourceHandler>;
-    auto source = Source::make(environment, input, sourceClient, SourceHandler{});
+    std::atomic<unsigned> callbacks{0};
+    auto source = Source::make(environment, input, sourceClient,
+                               SourceHandler{environment, input, callbacks});
     int results = 0;
     TestSinkEndpointStream<std::string, std::string> stream(environment, 5,
         [&](MessageContext context, Payload<std::string>) -> asio::awaitable<void> {
@@ -383,6 +405,7 @@ TEST_F(NatsBroker, ConnectedSourceSinkLifecycleAndTracing) {
     EXPECT_EQ(static_cast<testmetrics::TestMetrics&>(environment.getMetrics()).counter("broker_endpoint.source_observations_total", {{"protocol", "nats"}, {"connector", "nats"}, {"endpoint", "nats-messages"}, {"observation", "received"}}).count(), 1);
     EXPECT_EQ(static_cast<testmetrics::TestMetrics&>(environment.getMetrics()).counter("broker_endpoint.publication_outcomes_total", {{"protocol", "nats"}, {"connector", "nats"}, {"endpoint", "nats-output"}, {"outcome", "flushed"}}).count(), 1);
     co_await source->stop(Context{}); co_await sink.stop(Context{});
+    EXPECT_EQ(callbacks.load(), 23U);
     EXPECT_FALSE(traces.spans().empty());
   }; run(test());
 }
@@ -673,7 +696,9 @@ TEST_F(NatsBroker, SourceNativeRedeliveryObservation) {
     env.config().natsConnector.type = api::DataConnectorType::kJetStream;
     nats::Client reader(config(true)), writer(config(true));
     Input input{[](MessageContext, Payload<std::string>) -> asio::awaitable<void> { co_return; }};
-    auto observer = datasource::nats::Endpoint<std::string, std::string, SourceHandler>::make(env, input, reader, SourceHandler{});
+    std::atomic<unsigned> callbacks{0};
+    auto observer = datasource::nats::Endpoint<std::string, std::string, SourceHandler>::make(
+        env, input, reader, SourceHandler{env, input, callbacks});
     config::NatsEndpointConfig ep;
     const auto id = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     ep.subject = "source.metrics." + id; ep.streamName = "METRICS_" + id;
