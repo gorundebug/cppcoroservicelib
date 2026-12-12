@@ -2,12 +2,13 @@
 // Included after kafka_endpoints_test.cpp's fixture definitions.
 namespace kafka_failure_gate {
 
-struct FailureKafkaInput {
+struct FailureKafkaInput : public TestSourceStreamBase {
   using ResultConsumer = std::function<boost::asio::awaitable<void>(servicelib::MessageContext, servicelib::Payload<int>)>;
   bool asynchronous{};
+  explicit FailureKafkaInput(bool value = false) : asynchronous(value) {}
   ResultConsumer result;
   int getEndpointId() const { return 3; }
-  int getConfigId() const { return 0; }
+  std::size_t getConfigId() const noexcept override { return 0; }
   const void* getResultStream() const { return asynchronous ? this : nullptr; }
   void setResultConsumer(ResultConsumer callback) { result = std::move(callback); }
   boost::asio::awaitable<void> consume(servicelib::MessageContext context, servicelib::Payload<int> value) {

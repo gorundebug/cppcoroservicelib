@@ -2497,3 +2497,5 @@ co_return;}, boost::asio::use_future);
 }
 
 }  // namespace
+
+#include "http_stream_metadata_test.hpp"

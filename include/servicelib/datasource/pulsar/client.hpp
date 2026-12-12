@@ -75,6 +75,7 @@ public:
         [p = &input](MessageContext c, Payload<E> v) {
           return p->consumeError(std::move(c), std::move(v));
         }));
+    self->stream_.bindStream(input, env);
     if (input.getResultStream())
       input.setResultConsumer(
           [weak = std::weak_ptr<Self>(self)](

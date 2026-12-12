@@ -775,6 +775,9 @@ class BeastEndpoint final : public IBeastEndpoint {
   }
 
   [[nodiscard]] int id() const noexcept override { return endpointId_; }
+  void bindStream(StreamBase& stream) {
+    streamContext_.bindStream(stream, environment_);
+  }
   void start(Context context) override {
     cancellationGeneration_.store(std::make_shared<std::stop_source>());
     accepting_.store(true, std::memory_order_release);
@@ -1146,7 +1149,9 @@ class BeastEndpointConsumer final {
             input_.getResultStream() != nullptr,
             [input = &input_](MessageContext context, Payload<E> error) {
               return input->consumeError(std::move(context), std::move(error));
-            })) {}
+            })) {
+    endpoint_->bindStream(input_);
+  }
   void bindResult() {
     auto* endpointObserver = endpoint_.get();
     input_.setResultConsumer([endpointObserver](

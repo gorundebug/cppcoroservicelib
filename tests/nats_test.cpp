@@ -1,3 +1,4 @@
+#include "test_source_stream_base.hpp"
 #include <filesystem>
 #include <sstream>
 #include <servicelib/runtime/environment/metrics/prometheus.hpp>
@@ -341,11 +342,12 @@ class TestEnvironment final : public servicelib::IRuntimeEnvironment {
 };
 
 
-struct Input {
+struct Input : public TestSourceStreamBase {
   using Output = std::function<asio::awaitable<void>(MessageContext, Payload<std::string>)>;
+  explicit Input(Output value) : output(std::move(value)) {}
   Output output;
   int getEndpointId() const { return 3; }
-  int getConfigId() const { return 0; }
+  std::size_t getConfigId() const noexcept override { return 0; }
   void* getResultStream() const { return nullptr; }
   void setResultConsumer(Output) {}
   asio::awaitable<void> consume(MessageContext context, Payload<std::string> payload) { return output(std::move(context), std::move(payload)); }

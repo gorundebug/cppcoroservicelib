@@ -1,3 +1,4 @@
+#include "test_source_stream_base.hpp"
 #include <gtest/gtest.h>
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/use_future.hpp>
@@ -899,7 +900,7 @@ struct KafkaSourceHandler final {
 };
 
 template <typename T, typename R>
-class TestKafkaInput final {
+class TestKafkaInput final : public TestSourceStreamBase {
  public:
   using ResultConsumer =
       std::function<boost::asio::awaitable<void>(servicelib::MessageContext, servicelib::Payload<R>)>;
@@ -1030,7 +1031,7 @@ TEST(KafkaDataSource, ReportsTransportErrorWithoutCreatingMessageState) {
   }
 }
 
-class CorrelatedKafkaInput final {
+class CorrelatedKafkaInput final : public TestSourceStreamBase {
  public:
   int getEndpointId() const noexcept { return 3; }
   std::size_t getConfigId() const noexcept { return 0; }

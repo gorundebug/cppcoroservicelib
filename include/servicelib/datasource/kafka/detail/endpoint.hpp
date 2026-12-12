@@ -40,6 +40,10 @@ class EndpointState final {
  public:
   using State = typename Handler::State;
   using StreamContext = SourceStreamContext<T, R, E>;
+
+  void bindStream(StreamBase& stream) {
+    streamContext_.bindStream(stream, environment_);
+  }
   using Result = PendingResult<State, T, R, E>;
   using Output = typename StreamContext::Output;
   using ErrorOutput = typename StreamContext::ErrorOutput;
