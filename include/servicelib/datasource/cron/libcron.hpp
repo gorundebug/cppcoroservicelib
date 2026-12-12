@@ -150,14 +150,13 @@ class Endpoint final {
         environment, input.getEndpointId(), hasResult, waiter,
         [input = &input, function = &function, waiter, hasResult, &environment](
             MessageContext context, Payload<ScheduleTrigger> trigger) -> boost::asio::awaitable<void> {
-          std::atomic<bool> accepting{true};
           StreamContext<InputStreamType, T, R, E> sc(
               *input, environment,
-              [input, &accepting](MessageContext work, Payload<T> value) -> boost::asio::awaitable<void> {
-                if (accepting.load()) co_await input->consume(std::move(work), std::move(value));
+              [input](MessageContext work, Payload<T> value) -> boost::asio::awaitable<void> {
+                co_await input->consume(std::move(work), std::move(value));
               },
-              [input, &accepting](MessageContext work, Payload<E> value) -> boost::asio::awaitable<void> {
-                if (accepting.load()) co_await input->getErrorStream().emit(std::move(work), std::move(value));
+              [input](MessageContext work, Payload<E> value) -> boost::asio::awaitable<void> {
+                co_await input->getErrorStream().emit(std::move(work), std::move(value));
               });
           // As with other source endpoints, a rejected Begin owns its partial cleanup.
           auto begun = co_await function->beginRequest(context, sc);
@@ -175,7 +174,6 @@ class Endpoint final {
             if (pending) waiter->cancel(streamId, pending);
             failure = std::current_exception();
           }
-          accepting.store(false);
           co_await boost::asio::this_coro::reset_cancellation_state(boost::asio::disable_cancellation());
           co_await function->endRequest(context, sc, failure, begun.state);
           if (failure) std::rethrow_exception(failure);

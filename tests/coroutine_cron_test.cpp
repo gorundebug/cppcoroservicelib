@@ -55,10 +55,13 @@ TEST(CoroutineCron, ScheduleCollectorAwaitsDownstreamAndPreservesContext) {
       co_await release.AsyncWait();
     }
   } input;
-  servicelib::datasource::cron::detail::ScheduleCollector<int, Input> collector{input};
+  servicelib::SourceStreamContext<int, int, int> collector{
+      [&input](servicelib::MessageContext context, servicelib::Payload<int> value) {
+        return input.consume(std::move(context), std::move(value));
+      }};
   bool returned = false;
   auto emit = asio::co_spawn(io, [&]() -> asio::awaitable<void> {
-    co_await collector.out(servicelib::MessageContext{}.withStreamId("scheduled"), 42);
+    co_await collector.collect(servicelib::MessageContext{}.withStreamId("scheduled"), 42);
     returned = true;
   }, asio::use_future);
   auto release = asio::co_spawn(io, [&]() -> asio::awaitable<void> {

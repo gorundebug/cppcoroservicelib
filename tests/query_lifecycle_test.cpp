@@ -109,7 +109,7 @@ struct Operation {
     if (fail) throw std::runtime_error("native");
   }
 };
-TEST(QueryLifecycle, EmptyManyPartialAndBeginFailureFinalizeOnce) {
+TEST(QueryLifecycle, SuccessfulBeginFinalizesOnceAndRejectedBeginSkipsEnd) {
   for (int mode = 0; mode < 4; ++mode) {
     Probe probe;
     Stream stream;
@@ -121,14 +121,16 @@ TEST(QueryLifecycle, EmptyManyPartialAndBeginFailureFinalizeOnce) {
     auto completion = boost::asio::co_spawn(io, endpoint.consume(MessageContext{}, Payload<int>::make(1)), boost::asio::use_future);
     io.run();
     EXPECT_NO_THROW(completion.get());
-    EXPECT_EQ(probe.ends, 1);
-    EXPECT_EQ(probe.hadError, mode >= 2);
+    EXPECT_EQ(probe.ends, beginFailure ? 0 : 1);
+    EXPECT_EQ(probe.hadError, mode == 2);
     EXPECT_EQ(probe.hadState, !beginFailure);
-    EXPECT_EQ(stream.values.size(), count + 1);
-    EXPECT_EQ(stream.values.back(), 99);
+    EXPECT_EQ(stream.values.size(), count + (beginFailure ? 0 : 1));
+    if (!beginFailure) {
+      EXPECT_EQ(stream.values.back(), 99);
+    }
     auto& metrics = stream.env.metrics;
     EXPECT_EQ(metrics.counter("dataquery_endpoint.requests_total", labels).count(), 1);
-    EXPECT_EQ(metrics.counter("dataquery_endpoint.results_total", labels).count(), count + 1);
+    EXPECT_EQ(metrics.counter("dataquery_endpoint.results_total", labels).count(), count + (beginFailure ? 0 : 1));
     EXPECT_EQ(metrics.gauge("dataquery_endpoint.active_requests", labels).value(), 0);
     EXPECT_EQ(metrics.histogram("dataquery_endpoint.request_duration_seconds", labels).count(), 1);
     auto failures = labels; failures["outcome"] = "error";
@@ -155,11 +157,11 @@ TEST(QueryLifecycle, RejectedCancelledAndExpiredRequestsSkipNativeOperation) {
         endpoint.consume(context, Payload<int>::make(1)), boost::asio::use_future);
     io.run();
     EXPECT_NO_THROW(completion.get());
-    EXPECT_EQ(probe.ends, 1);
-    EXPECT_TRUE(probe.hadError);
-    EXPECT_TRUE(probe.hadState);
+    EXPECT_EQ(probe.ends, mode == 0 ? 0 : 1);
+    EXPECT_EQ(probe.hadError, mode != 0);
+    EXPECT_EQ(probe.hadState, mode != 0);
     EXPECT_FALSE(probe.released);  // The operation never acquired its resource.
-    EXPECT_EQ(stream.values, std::vector<int>{99});
+    EXPECT_EQ(stream.values, mode == 0 ? std::vector<int>{} : std::vector<int>{99});
     auto failures = labels; failures["outcome"] = mode == 0 ? "error" : "cancelled";
     EXPECT_EQ(stream.env.metrics.counter("dataquery_endpoint.failures_total", failures).count(), 1);
     EXPECT_EQ(stream.env.metrics.gauge("dataquery_endpoint.active_requests", labels).value(), 0);

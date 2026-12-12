@@ -43,7 +43,7 @@ struct BeginRequest final {
 
 // Handler supplies State, beginRequest and endRequest. Operation executes native
 // I/O and closes its cursor/body before returning, including when it throws.
-// End receives nullptr only if beginRequest throws before returning state.
+// End runs only after successful beginRequest; failed begin owns partial cleanup.
 // StreamContext is supplied in every callback; no completion is emitted automatically.
 template <typename T, typename R, typename E, typename Handler, typename Operation>
 class Endpoint final {
@@ -65,11 +65,13 @@ class Endpoint final {
         });
     std::optional<BeginRequest<State>> begun;
     std::exception_ptr error;
+    bool began = false;
     try {
       begun.emplace(co_await handler_.beginRequest(context, sc));
       context = begun->context;
       error = begun->error;
       if (!error) {
+        began = true;
         if (context.cancelled()) throw std::system_error(std::make_error_code(std::errc::operation_canceled), "Query cancelled");
         co_await operation_.execute(context, sc, begun->state, payload.get(), handler_);
       }
@@ -78,7 +80,7 @@ class Endpoint final {
     }
     observation.outcome(error, context.cancelled());
     co_await boost::asio::this_coro::reset_cancellation_state(boost::asio::disable_cancellation());
-    co_await handler_.endRequest(context, sc, error, begun ? &begun->state : nullptr);
+    if (began) co_await handler_.endRequest(context, sc, error, &begun->state);
   }
  private:
   QueryEndpointStream<T, R, E>& stream_;

@@ -106,13 +106,13 @@ boost::asio::awaitable<void> failures(std::string dsn) {
     bool failed = false;
     const auto start = std::chrono::steady_clock::now();
     try { co_await connection->query(request, statement, true, wait, row); }
-    catch (const Error& error) { failed = true; if (mode == 0) EXPECT_EQ(error.sqlState, "22012"); }
+    catch (const Error& error) { failed = true; if (mode == 0) { EXPECT_EQ(error.sqlState, "22012"); } }
     catch (const std::exception&) { failed = true; }
     EXPECT_TRUE(failed);
     EXPECT_FALSE(connection->reusable());
-    if (mode == 0) EXPECT_EQ(rows, 2);
+    if (mode == 0) { EXPECT_EQ(rows, 2); }
     if (mode == 1) { EXPECT_EQ(rows, 0); EXPECT_LT(std::chrono::steady_clock::now() - start, 500ms); }
-    if (mode == 2) EXPECT_EQ(rows, 1);
+    if (mode == 2) { EXPECT_EQ(rows, 1); }
   }
 }
 boost::asio::awaitable<void> largeRows(std::string dsn) {

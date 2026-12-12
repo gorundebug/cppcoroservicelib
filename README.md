@@ -168,3 +168,8 @@ Link `servicelib::grpc` for gRPC adapters, or
 The package includes compiled DNS/EventEngine support in addition to its
 operator headers. The experimental epoll implementation is now part of coro,
 not a separately supported library or benchmark variant.
+
+## Endpoint lifecycle
+
+[Endpoint lifecycle](docs/endpoint-lifecycle.md) describes Begin rejection, successful completion, result callbacks,
+Query resources, asynchronous delivery and bounded shutdown across connectors.

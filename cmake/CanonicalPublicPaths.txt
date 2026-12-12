@@ -21,6 +21,7 @@ datasink/kafka/userver.hpp
 datasink/localsink/custom.hpp
 datasink/nats/userver.hpp
 datasink/pulsar/client.hpp
+datasource/cron/context.hpp
 datasource/cron/libcron.hpp
 datasource/cron/local_interval.hpp
 datasource/detail/request_admission.hpp
