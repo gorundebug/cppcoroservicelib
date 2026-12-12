@@ -84,7 +84,7 @@ async def main():
                     print(text[-5000:])
                 assert process.returncode == 0, process.returncode
                 temporary.cleanup()
-                if mode == "publication-cancel":
+                if mode in {"publication-cancel", "graph"}:
                     assert proxy.sends == 1, proxy.sends
                 if mode == "fault":
                     assert proxy.sends == 4, proxy.sends

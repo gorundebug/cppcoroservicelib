@@ -1,3 +1,4 @@
+#include "../source_stream_metadata_probe.hpp"
 #include <filesystem>
 #include <fstream>
 #include "../publication_backend.hpp"
@@ -27,23 +28,27 @@ struct SourceHandler {
   std::shared_ptr<detail::SingleUseEvent> ended;
   std::shared_ptr<std::optional<ps::Message>> retained;
   bool doneOnly{};
-  int concurrency(Stream &) { return 2; }
+  source_stream_metadata::Probe* metadata{};
+  int concurrency(Stream& stream) { if (metadata) metadata->check(stream, 1U); return 2; }
   asio::awaitable<void> onError(MessageContext, Stream &,
                                 std::exception_ptr e) {
     std::rethrow_exception(e);
     co_return;
   }
-  asio::awaitable<BeginResult<State>> beginRequest(MessageContext c, Stream &) {
+  asio::awaitable<BeginResult<State>> beginRequest(MessageContext c, Stream& stream) {
+    if (metadata) metadata->check(stream, 2U);
     co_return BeginResult<State>{c, 0};
   }
-  asio::awaitable<std::string> getMessageId(MessageContext, Stream &, State &,
+  asio::awaitable<std::string> getMessageId(MessageContext, Stream& stream, State &,
                                             const std::string &v) {
+    if (metadata) metadata->check(stream, 4U);
     co_return v;
   }
   asio::awaitable<void> consumeMessage(
       MessageContext c, Stream &stream, State &, const ps::Message &m,
       datasource::pulsar::ResultContext<State, std::string, std::string>
           result) {
+    if (metadata) metadata->check(stream, 8U);
     *retained = m;
     if (doneOnly) {
       result.done();
@@ -51,8 +56,9 @@ struct SourceHandler {
     }
     result.setResultCallback(
         "result",
-        [m, result](MessageContext owner, Stream &, State &,
+        [m, result, metadata = metadata](MessageContext owner, Stream& callbackStream, State &,
                     const std::string &) mutable -> asio::awaitable<bool> {
+          if (metadata) metadata->check(callbackStream, 16U);
           co_await pause(40);
           co_await m.ack(owner);
           result.done();
@@ -60,8 +66,9 @@ struct SourceHandler {
         });
     co_await stream.collect(c, m.native().getDataAsString());
   }
-  asio::awaitable<void> endRequest(MessageContext, Stream &,
+  asio::awaitable<void> endRequest(MessageContext, Stream& stream,
                                    std::exception_ptr e, State &) {
+    if (metadata) metadata->check(stream, 32U);
     if (e)
       std::rethrow_exception(e);
     ended->Send();
@@ -281,16 +288,17 @@ asio::awaitable<void> graph() {
       std::optional<datasink::pulsar::SinkMessage<std::string>>>();
   using Source =
       datasource::pulsar::Endpoint<std::string, std::string, SourceHandler>;
-  std::shared_ptr<Source> source;
-  source = Source::make(
-      env, 3, sourceClient, SourceHandler{sourceEnded, retainedSource},
+  source_stream_metadata::Input input{
       [&](MessageContext c, Payload<std::string> p) -> asio::awaitable<void> {
         require(p.get() == "graph", "source graph payload");
         require(static_cast<testmetrics::TestMetrics&>(env.getMetrics()).gauge("datasource_endpoint.pending_requests", {{"protocol", "pulsar"}, {"connector", "pulsar"}, {"endpoint", "input"}}).value() == 1, "pending lifecycle entered before output");
         output->Send();
-        co_await source->consumeResult(c, Payload<std::string>::make("result"));
-      },
-      true);
+        co_await input.result(c, Payload<std::string>::make("result"));
+      }};
+  source_stream_metadata::Probe metadata{env, input};
+  auto source = Source::make(
+      env, input, sourceClient,
+      SourceHandler{sourceEnded, retainedSource, false, &metadata});
   int results = 0;
   TestSinkEndpointStream<std::string, std::string> stream(
       env, 5,
@@ -325,6 +333,7 @@ asio::awaitable<void> graph() {
   require(output->IsReady(), "graph source delivery");
   co_await source->stop(Context{}.bounded(std::chrono::seconds(3)));
   require(sourceEnded->IsReady(), "stop did not drain ACK callback");
+  require(metadata.callbacks.load() == 63U, "all source callbacks receive SDK metadata");
   co_await sink.stop(Context{}.bounded(std::chrono::seconds(3)));
   require(results == 1, "delivery callback count");
   require(static_cast<testmetrics::TestMetrics&>(env.getMetrics()).counter("broker_endpoint.source_observations_total", {{"protocol", "pulsar"}, {"connector", "pulsar"}, {"endpoint", "input"}, {"observation", "received"}}).count() == 1, "source received count");
@@ -886,6 +895,7 @@ asio::awaitable<void> publicationBoundaries() {
 }
 asio::awaitable<void> tests() {
   const auto *mode = std::getenv("PULSAR_TEST_MODE");
+  if (mode && std::string(mode) == "graph") { co_await graph(); co_return; }
   if (mode && std::string(mode) == "publication-cancel") { co_await publicationCancellation(); co_return; }
   if (mode && std::string(mode) == "publication") { co_await publicationBoundaries(); co_return; }
   if (mode && std::string(mode) == "tls") {

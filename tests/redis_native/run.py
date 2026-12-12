@@ -124,6 +124,7 @@ async def main():
             ("publication-cancel", None, None, False, False, True),
             ("epoch-command", None, None, False, False, True),
             ("basic", None, None, False, False, True),
+            ("graph", None, None, False, False, True),
             ("claims", None, None, False, False, True),
             ("consumers", None, None, False, False, True),
         ]
@@ -259,6 +260,7 @@ async def main():
                         "epoch-reader",
                         "epoch-command",
                         "basic",
+                        "graph",
                         "claims",
                         "consumers",
                     )

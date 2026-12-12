@@ -70,6 +70,13 @@ policy or generator/Designer changes are part of this SDK block.
 
 ## Focused recovery and publication checks
 
+Select `graph` to run only the connected source/sink lifecycle through the SDK's
+input-aware factory: `run.py /path/to/binary graph`. This uses a UUID key and the
+supervisor's normal cleanup on success or failure. It checks SDK-provided input,
+environment and logger in every successful source callback, including correlated
+result delivery, with ordinary integer request state. The input is a test double;
+this is not a generated whole-service topology acceptance test.
+
 The supervisor accepts optional case names after the binary path, for example
 `run.py /path/to/binary basic epoch-reader epoch-command claims consumers`.
 Unknown names fail immediately. On timeout it kills the child and retains its
