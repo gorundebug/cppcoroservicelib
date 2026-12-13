@@ -18,6 +18,7 @@ mkdir -p "$lock_dir"
 
 options=(
   -o "&:with_s3=True"
+  -o "&:with_nats=True"
   -o "&:with_postgresql=True"
   -o "&:with_grpc=True"
   -o "&:with_kafka=True"
