@@ -106,6 +106,7 @@ class TestConfig final : public servicelib::config::IConfig {
 class TestEnvironment final : public servicelib::IRuntimeEnvironment {
  public:
   TestEnvironment() : runtimeConfig_(config_) { service_.name = "grpc-test"; }
+  const std::string& getServiceName() const noexcept override { return service_.name; }
   servicelib::pool::ITaskPool* getTaskPool(const std::string&) override {
     return nullptr;
   }
