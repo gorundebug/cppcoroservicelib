@@ -23,9 +23,9 @@ struct NatsDataConnectorConfig {
   std::string username, password, token, credentialsFile;
   bool tlsEnabled{};
   std::string tlsServerName, tlsCaFile, tlsCertFile, tlsKeyFile;
-  PropertiesMap properties;
+  PropertiesReader properties;
   auto GetType() const noexcept { return type; }
-  const YamlValue* GetProperty(const std::string& key) const { return detail::FindProperty(properties, key); }
+  const PropertiesReader& Properties() const { return properties; }
 
   // Diagnostic fields are stable and never contain credentials or server URLs.
   std::vector<std::string> invalidFields(bool topology = false) const {
@@ -78,9 +78,9 @@ struct NatsEndpointConfig {
   std::string subject, queueGroup, streamName, durableName;
   std::string functionName, functionPackage, functionModule, functionDescription, functionInitializerGroup;
   bool publicFunction{};
-  PropertiesMap properties;
+  PropertiesReader properties;
   auto GetType() const noexcept { return type; }
-  const YamlValue* GetProperty(const std::string& key) const { return detail::FindProperty(properties, key); }
+  const PropertiesReader& Properties() const { return properties; }
   void validate(bool jetstream, bool source) const {
     if (subject.empty() || subject.find_first_of(" \t\r\n") != std::string::npos) throw std::invalid_argument("NATS subject");
     if (!source && subject.find_first_of("*>") != std::string::npos) throw std::invalid_argument("NATS publish subject must be concrete");

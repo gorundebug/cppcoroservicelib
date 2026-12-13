@@ -1,5 +1,6 @@
 #pragma once
 
+#include <servicelib/runtime/config/properties.hpp>
 #include <initializer_list>
 #include <string>
 #include <string_view>
@@ -9,14 +10,21 @@
 
 namespace servicelib::config {
 
-using PropertiesMap = std::unordered_map<std::string, YamlValue>;
-
 namespace detail {
 
-inline const YamlValue* FindProperty(const PropertiesMap& properties,
-                                     const std::string& name) {
-  const auto it = properties.find(name);
-  return it != properties.end() ? &it->second : nullptr;
+inline PropertyValue ParsePropertyValue(const YamlValue& value) {
+const auto& node=value.node();
+  if(node.IsNull() || !node.IsDefined()) return {};
+  if(node.IsMap()) { PropertyValue::ObjectType values; for(auto it=node.begin();it!=node.end();++it) values.emplace(it->first.as<std::string>(),ParsePropertyValue(YamlValue(it->second))); return PropertyValue(std::move(values)); }
+  if(node.IsSequence()) { PropertyValue::ArrayType values; for(auto it=node.begin();it!=node.end();++it) values.push_back(ParsePropertyValue(YamlValue(*it))); return PropertyValue(std::move(values)); }
+  const auto text=node.Scalar();
+  if(node.Tag()=="!" || node.Tag()=="tag:yaml.org,2002:str") return PropertyValue(text);
+  if(text=="true"||text=="True"||text=="TRUE") return PropertyValue(true);
+  if(text=="false"||text=="False"||text=="FALSE") return PropertyValue(false);
+  std::int64_t signedValue; if(YAML::convert<std::int64_t>::decode(node,signedValue)) return PropertyValue(signedValue);
+  std::uint64_t unsignedValue; if(YAML::convert<std::uint64_t>::decode(node,unsignedValue)) return PropertyValue(unsignedValue);
+  double floatingValue; if(YAML::convert<double>::decode(node,floatingValue)) return PropertyValue(floatingValue);
+  return PropertyValue(text);
 }
 
 template <typename T>
@@ -36,7 +44,7 @@ void ParseFunctionFields(const YamlValue& value, T& result) {
 inline void ParseRemainingProperties(
     const YamlValue& value,
     std::initializer_list<std::string_view> knownKeys,
-    PropertiesMap& properties) {
+    PropertiesReader& properties) {
   if (!value.IsObject()) {
     return;
   }
@@ -50,7 +58,7 @@ inline void ParseRemainingProperties(
       }
     }
     if (!known) {
-      properties.emplace(key, *it);
+      properties.Set(key, ParsePropertyValue(*it));
     }
   }
 }

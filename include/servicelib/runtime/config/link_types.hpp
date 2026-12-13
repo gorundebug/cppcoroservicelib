@@ -72,12 +72,9 @@ struct LinkConfig {
   int from{};
   int to{};
   std::optional<CallSemanticsGroup> callSemantics;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
-  const YamlValue* GetProperty(
-      const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 
   void Validate() const {
     if (!callSemantics.has_value()) return;

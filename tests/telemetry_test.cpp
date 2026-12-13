@@ -338,8 +338,8 @@ TEST(ComponentObservability, AllStreamConfigsParseOptionalGroupingAsTypedFields)
     const auto config = parse("id: 1\nname: Stage\npipeline: pricing\ncomponent: Customer Pricing\ncustomField: preserved\n").template As<Config>();
     const servicelib::config::StreamConfigRef ref(config);
     EXPECT_EQ(ref.GetPipeline(), "pricing"); EXPECT_EQ(ref.GetComponent(), "Customer Pricing");
-    EXPECT_EQ(config.GetProperty("component"), nullptr);
-    EXPECT_NE(config.GetProperty("customField"), nullptr);
+    EXPECT_FALSE(config.Properties().Has("component"));
+    EXPECT_TRUE(config.Properties().Has("customField"));
     const GroupedStream stream(config);
     EXPECT_EQ(stream.getPipeline(), "pricing"); EXPECT_EQ(stream.getComponent(), "Customer Pricing");
     GroupedStream copy(empty); copy.copy(stream);

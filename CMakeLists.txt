@@ -43,7 +43,7 @@ function(_servicelib_mark_dependency_includes_system target_name)
 endfunction()
 
 foreach(dependency_target
-    Boost::headers Boost::asio Boost::beast Boost::json
+    Boost::headers Boost::asio Boost::beast Boost::json Boost::multiprecision
     gRPC::grpc++ gRPC::grpc protobuf::libprotobuf)
   _servicelib_mark_dependency_includes_system("${dependency_target}")
 endforeach()
@@ -79,6 +79,7 @@ else()
       $<BUILD_INTERFACE:Boost::asio>
       $<BUILD_INTERFACE:Boost::beast>
       $<BUILD_INTERFACE:Boost::json>
+      $<BUILD_INTERFACE:Boost::multiprecision>
       $<BUILD_INTERFACE:${CPPCOROSERVICELIB_YAML_TARGET}>)
 endif()
 target_link_libraries(cppcoroservicelib INTERFACE

@@ -48,11 +48,9 @@ struct PulsarDataConnectorConfig {
   std::vector<std::string> servers;
   std::string adminUrl, token, adminToken, tlsCaFile, tlsCertFile, tlsKeyFile;
   std::int64_t connectTimeoutMs{2000}, operationTimeoutMs{5000};
-  PropertiesMap properties;
+  PropertiesReader properties;
   auto GetType() const noexcept { return api::DataConnectorType::kPulsar; }
-  const YamlValue *GetProperty(const std::string &key) const {
-    return detail::FindProperty(properties, key);
-  }
+  const PropertiesReader& Properties() const { return properties; }
   void validate() const {
     if (servers.size() != 1 ||
         implementation != api::DataConnectorImplementation::kPulsarCpp)
@@ -76,7 +74,7 @@ struct PulsarDataConnectorConfig {
       throw std::invalid_argument("Invalid Pulsar timeout");
     for (auto key : {"username", "password", "credentialsFile", "tlsEnabled",
                      "tlsServerName"})
-      if (GetProperty(key))
+      if (properties.Has(key))
         throw std::invalid_argument("Unsupported Pulsar authentication field");
   }
   auto connectTimeout() const {
@@ -98,11 +96,9 @@ struct PulsarEndpointConfig {
   std::string functionName, functionPackage, functionModule,
       functionDescription, functionInitializerGroup;
   bool publicFunction{};
-  PropertiesMap properties;
+  PropertiesReader properties;
   auto GetType() const noexcept { return api::DataConnectorType::kPulsar; }
-  const YamlValue *GetProperty(const std::string &key) const {
-    return detail::FindProperty(properties, key);
-  }
+  const PropertiesReader& Properties() const { return properties; }
   void validate(bool source) const {
     static const std::regex t(
         R"(^persistent://[^/%?#\\\s]+/[^/%?#\\\s]+/[^/%?#\\\s]+$)");

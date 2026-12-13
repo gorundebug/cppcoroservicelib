@@ -30,12 +30,10 @@ struct HttpDataConnectorConfig {
     std::string host;
     int port{};
     bool useDedicatedListener{};
-    PropertiesMap properties;
+    PropertiesReader properties;
 
     servicelib::api::DataConnectorType GetType() const noexcept { return servicelib::api::DataConnectorType::kHTTP; }
-    const YamlValue* GetProperty(const std::string& propName) const {
-      return detail::FindProperty(properties, propName);
-    }
+    const PropertiesReader& Properties() const { return properties; }
 };
 
 struct GrpcDataConnectorConfig {
@@ -46,12 +44,10 @@ struct GrpcDataConnectorConfig {
     std::string module;
     std::string address;
     int connectionsCount{1};
-    PropertiesMap properties;
+    PropertiesReader properties;
 
     servicelib::api::DataConnectorType GetType() const noexcept { return servicelib::api::DataConnectorType::kGRPC; }
-    const YamlValue* GetProperty(const std::string& propName) const {
-      return detail::FindProperty(properties, propName);
-    }
+    const PropertiesReader& Properties() const { return properties; }
 };
 
 struct KafkaDataConnectorConfig {
@@ -68,24 +64,20 @@ struct KafkaDataConnectorConfig {
     servicelib::api::KafkaSaslMechanism saslMechanism{};
     std::string username;
     std::string password;
-    PropertiesMap properties;
+    PropertiesReader properties;
 
     servicelib::api::DataConnectorType GetType() const noexcept { return servicelib::api::DataConnectorType::kKafka; }
-    const YamlValue* GetProperty(const std::string& propName) const {
-      return detail::FindProperty(properties, propName);
-    }
+    const PropertiesReader& Properties() const { return properties; }
 };
 
 struct CronDataConnectorConfig {
     int id{};
     std::string name;
     servicelib::api::DataConnectorImplementation implementation{};
-    PropertiesMap properties;
+    PropertiesReader properties;
 
     servicelib::api::DataConnectorType GetType() const noexcept { return servicelib::api::DataConnectorType::kCron; }
-    const YamlValue* GetProperty(const std::string& propName) const {
-      return detail::FindProperty(properties, propName);
-    }
+    const PropertiesReader& Properties() const { return properties; }
 };
 
 struct TemporalDataConnectorConfig {
@@ -102,24 +94,20 @@ struct TemporalDataConnectorConfig {
     std::string tlsCertFile;
     std::string tlsKeyFile;
     int workerStopTimeout{};
-    PropertiesMap properties;
+    PropertiesReader properties;
 
     servicelib::api::DataConnectorType GetType() const noexcept { return servicelib::api::DataConnectorType::kTemporal; }
-    const YamlValue* GetProperty(const std::string& propName) const {
-      return detail::FindProperty(properties, propName);
-    }
+    const PropertiesReader& Properties() const { return properties; }
 };
 
 struct CustomDataConnectorConfig {
     int id{};
     std::string name;
     servicelib::api::DataConnectorImplementation implementation{};
-    PropertiesMap properties;
+    PropertiesReader properties;
 
     servicelib::api::DataConnectorType GetType() const noexcept { return servicelib::api::DataConnectorType::kCustom; }
-    const YamlValue* GetProperty(const std::string& propName) const {
-      return detail::FindProperty(properties, propName);
-    }
+    const PropertiesReader& Properties() const { return properties; }
 };
 
 // Аналог Go interface DataConnectorConfig.

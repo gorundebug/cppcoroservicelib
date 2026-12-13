@@ -17,11 +17,9 @@ struct PostgreSQLLibpqDataConnectorConfig {
   int connectionsCount{10};
   int connectTimeoutMs{5000};
   int operationTimeoutMs{30000};
-  PropertiesMap properties;
+  PropertiesReader properties;
   api::DataConnectorType GetType() const noexcept { return api::DataConnectorType::kPostgreSQLLibpq; }
-  const YamlValue* GetProperty(const std::string& name) const {
-    return detail::FindProperty(properties, name);
-  }
+  const PropertiesReader& Properties() const { return properties; }
   void Validate() const {
     if (implementation != api::DataConnectorImplementation::kLibpq)
       throw std::invalid_argument("PostgreSQLLibpq requires libpq");
@@ -43,11 +41,9 @@ struct S3AWSDataConnectorConfig {
   int connectionsCount{10};
   int connectTimeoutMs{5000};
   int operationTimeoutMs{30000};
-  PropertiesMap properties;
+  PropertiesReader properties;
   api::DataConnectorType GetType() const noexcept { return api::DataConnectorType::kS3AWS; }
-  const YamlValue* GetProperty(const std::string& name) const {
-    return detail::FindProperty(properties, name);
-  }
+  const PropertiesReader& Properties() const { return properties; }
   void Validate() const {
     if (implementation != api::DataConnectorImplementation::kUndefined)
       throw std::invalid_argument("S3AWS selects the native AWS C++ client");
@@ -81,11 +77,9 @@ struct QueryEndpointConfig {
   std::string functionDescription;
   std::string functionInitializerGroup;
   std::string functionModule;
-  PropertiesMap properties;
+  PropertiesReader properties;
   api::DataConnectorType GetType() const noexcept { return type; }
-  const YamlValue* GetProperty(const std::string& name) const {
-    return detail::FindProperty(properties, name);
-  }
+  const PropertiesReader& Properties() const { return properties; }
   void Validate() const {
     if (type == api::DataConnectorType::kPostgreSQLLibpq) {
       if (queryOperation != "Rows" && queryOperation != "Execute")

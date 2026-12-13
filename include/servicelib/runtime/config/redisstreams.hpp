@@ -49,13 +49,11 @@ struct RedisStreamsDataConnectorConfig {
   std::string username, password, tlsServerName, tlsCaFile, tlsCertFile,
       tlsKeyFile;
   bool tlsEnabled{};
-  PropertiesMap properties;
+  PropertiesReader properties;
   auto GetType() const noexcept {
     return api::DataConnectorType::kRedisStreams;
   }
-  const YamlValue *GetProperty(const std::string &key) const {
-    return detail::FindProperty(properties, key);
-  }
+  const PropertiesReader& Properties() const { return properties; }
   std::int64_t ConnectTimeout() const {
     return connectTimeoutMs ? connectTimeoutMs : 2000;
   }
@@ -81,7 +79,7 @@ struct RedisStreamsDataConnectorConfig {
         operationTimeoutMs > std::numeric_limits<std::int64_t>::max() / 1000000)
       throw std::invalid_argument("Invalid Redis database or timeout");
     for (auto key : {"token", "credentialsFile"})
-      if (properties.contains(key))
+      if (properties.Has(key))
         throw std::invalid_argument("Unsupported Redis authentication field");
   }
 };
@@ -94,13 +92,11 @@ struct RedisStreamsEndpointConfig {
   std::string functionName, functionPackage, functionModule,
       functionDescription, functionInitializerGroup;
   bool publicFunction{};
-  PropertiesMap properties;
+  PropertiesReader properties;
   auto GetType() const noexcept {
     return api::DataConnectorType::kRedisStreams;
   }
-  const YamlValue *GetProperty(const std::string &key) const {
-    return detail::FindProperty(properties, key);
-  }
+  const PropertiesReader& Properties() const { return properties; }
   void Validate(bool source) const {
     if (streamKey.empty())
       throw std::invalid_argument("Redis streamKey required");

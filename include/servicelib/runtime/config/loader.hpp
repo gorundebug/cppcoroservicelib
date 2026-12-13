@@ -183,38 +183,23 @@ class ConfigLoader final {
             std::move(fingerprint)};
   }
 
-  void PollOnce() noexcept {
-    ReloadCallback callback;
-    std::shared_ptr<const LoadedConfig> loaded;
+  void PollOnce() {
     try {
-      {
-        std::lock_guard lock(reloadMutex_);
-        const auto observed = ReadFingerprint();
-        if (fingerprint_ && *fingerprint_ == observed) return;
-        auto candidate = BuildCandidate();
-        loaded = std::move(candidate.config);
-        state_.store(loaded, std::memory_order_release);
-        fingerprint_ = std::move(candidate.fingerprint);
-        callback = onReload_;
-      }
+      std::lock_guard lock(reloadMutex_);
+      const auto observed = ReadFingerprint();
+      if (fingerprint_ && *fingerprint_ == observed) return;
+      auto candidate = BuildCandidate();
+      if (onReload_) onReload_(RuntimeConfigView(candidate.config));
+      state_.store(candidate.config, std::memory_order_release);
+      fingerprint_ = std::move(candidate.fingerprint);
       IncBestEffort(reloadSuccessCounter_);
+    } catch (const ConfigApplyContractError&) { throw;
     } catch (const std::exception& error) {
       LogReloadFailure(error.what());
       IncBestEffort(reloadErrorCounter_);
-      return;
     } catch (...) {
       LogReloadFailure("unknown reload error");
       IncBestEffort(reloadErrorCounter_);
-      return;
-    }
-
-    if (!callback) return;
-    try {
-      callback(RuntimeConfigView(loaded));
-    } catch (const std::exception& error) {
-      LogCallbackFailure(error.what());
-    } catch (...) {
-      LogCallbackFailure("unknown callback error");
     }
   }
 
@@ -235,14 +220,7 @@ class ConfigLoader final {
     }
   }
 
-  void LogCallbackFailure(std::string_view error) noexcept {
-    try {
-      logger_.warn("config reload callback failed",
-                   {log::Field::Str("service", serviceName_),
-                    log::Field::Err(error)});
-    } catch (...) {
-    }
-  }
+
 
   static std::string EnvironmentName(api::Environment environment) {
     switch (environment) {

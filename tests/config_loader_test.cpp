@@ -175,25 +175,33 @@ void TestConfigListenerPublication() {
   auto group = std::make_shared<detail::ConfigListenerGroup>();
   RuntimeConfigRegistry::RegisterListenerGroup(group);
   std::vector<std::string> calls;
-  group->Add([&](auto snapshot) {
-    assert(snapshot == next);
-    assert(RuntimeConfigRegistry::Snapshot() == snapshot);
-    calls.push_back("first");
-    group->Add([&](auto) { calls.push_back("late"); });
-  });
-  group->Add([](auto) { throw std::runtime_error("observer failure"); });
-  group->Add([&](auto) { calls.push_back("last"); });
-  assert(calls.empty());
-  assert(RuntimeConfigRegistry::Snapshot() == initial);
+  bool reject = true, panic_verify = false;
+  group->Add({[&](auto snapshot) -> std::optional<std::string> {
+    assert(snapshot == next); assert(RuntimeConfigRegistry::Snapshot() == initial);
+    calls.push_back("verify:first");
+    if (panic_verify) throw std::runtime_error("invalid");
+    if (reject) return "invalid";
+    return std::nullopt;
+  }, [&](auto snapshot) { assert(snapshot == next); calls.push_back("apply:first"); }});
+  group->Add({[&](auto) -> std::optional<std::string> { calls.push_back("verify:last"); return std::nullopt; },
+              [&](auto) { calls.push_back("apply:last"); }});
+  for (bool panic : {false,true}) {
+    panic_verify = panic;
+    bool rejected = false;
+    try { RuntimeConfigRegistry::Publish(next); } catch (const std::invalid_argument&) { rejected = true; }
+    assert(rejected); assert(RuntimeConfigRegistry::Snapshot() == initial);
+    assert((calls == std::vector<std::string>{"verify:first","verify:last"})); calls.clear();
+  }
+  reject = false; panic_verify = false;
   RuntimeConfigRegistry::Publish(next);
-  assert((calls == std::vector<std::string>{"first", "last"}));
-  calls.clear();
-  RuntimeConfigRegistry::Publish(next);
-  assert((calls == std::vector<std::string>{"first", "last", "late"}));
+  assert((calls == std::vector<std::string>{"verify:first","verify:last","apply:first","apply:last"}));
   group->Close();
-  calls.clear();
-  RuntimeConfigRegistry::Publish(initial);
-  assert(calls.empty());
+  auto broken = std::make_shared<detail::ConfigListenerGroup>();
+  RuntimeConfigRegistry::RegisterListenerGroup(broken);
+  broken->Add({[](auto) -> std::optional<std::string> { return std::nullopt; }, [](auto) { throw std::runtime_error("impossible"); }});
+  bool propagated = false;
+  try { RuntimeConfigRegistry::Publish(initial); } catch (const ConfigApplyContractError&) { propagated = true; }
+  assert(propagated); broken->Close();
   RuntimeConfigRegistry::Publish(nullptr);
 }
 
@@ -369,7 +377,7 @@ additional:
 
   std::atomic<int> callbackCount{};
   loader.Start(std::chrono::milliseconds{5}, [&](const auto& runtimeConfig) {
-    assert(runtimeConfig == loader.GetRuntimeConfig());
+    assert(runtimeConfig != loader.GetRuntimeConfig());
     callbackCount.fetch_add(1, std::memory_order_relaxed);
   });
   directory.Write("config.yaml", R"(
@@ -433,13 +441,13 @@ pool:
     callbackCount.fetch_add(1, std::memory_order_relaxed);
     throw std::runtime_error("callback failure");
   });
-  WaitFor([&] { return callbackCount.load(std::memory_order_relaxed) == 2; });
+  WaitFor([&] { return callbackCount.load(std::memory_order_relaxed) >= 2; });
   loader.Stop();
-  assert(loader.GetConfig()->port == 9292);
+  assert(loader.GetConfig()->port == 9191);
   assert(metrics
              .counter("service.config_reloads_total",
                       {{"service", "orders"}, {"event", "success"}})
-             .count() == 2);
+             .count() == 1);
   const auto errorsAfterRejectedFiles =
       metrics
           .counter("service.config_reloads_total",
@@ -451,8 +459,8 @@ pool:
 
   std::atomic<int> asynchronousCallbacks{};
   loader.Start(std::chrono::milliseconds{5}, [&](const auto& next) {
-    assert(next == loader.GetRuntimeConfig());
-    assert(loader.GetConfig()->port == 9393);
+    assert(next != loader.GetRuntimeConfig());
+    assert(loader.GetConfig()->port == 9191);
     asynchronousCallbacks.fetch_add(1, std::memory_order_relaxed);
   });
   directory.Write("overrides.yaml", R"(
@@ -474,7 +482,7 @@ pool:
   assert(metrics
              .counter("service.config_reloads_total",
                       {{"service", "orders"}, {"event", "success"}})
-             .count() == 3);
+             .count() == 2);
 
   const auto largeBase = directory.Write(
       "large-base.yaml", "pool:\n  executorsCount: 4\n");

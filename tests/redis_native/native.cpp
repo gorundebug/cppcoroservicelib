@@ -755,7 +755,7 @@ void configChecks() {
       config::YamlValue(YAML::Load("servers: [redis://localhost]\npassword: "
                                    "secret\nredisDatabase: 2\n")),
       config::TypeTag<config::RedisStreamsDataConnectorConfig>{});
-  require(yaml.redisDatabase == 2 && !yaml.GetProperty("password"),
+  require(yaml.redisDatabase == 2 && !yaml.Properties().Has("password"),
           "secret in Properties");
   std::cout << "PASS Redis configuration/default ports/secret parsing\n";
 }

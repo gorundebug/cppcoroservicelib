@@ -31,14 +31,12 @@ struct InputStreamConfig {
   double yPos{};
   std::string valueType;
   int idEndpoint{};
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kInput;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct SubStreamConfig {
@@ -51,14 +49,12 @@ struct SubStreamConfig {
   double xPos{};
   double yPos{};
   std::string valueType;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kSubStream;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct MapStreamConfig {
@@ -77,14 +73,12 @@ struct MapStreamConfig {
   std::string functionDescription;
   std::string functionInitializerGroup;
   std::string functionModule;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kMap;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct FilterStreamConfig {
@@ -102,14 +96,12 @@ struct FilterStreamConfig {
   std::string functionDescription;
   std::string functionInitializerGroup;
   std::string functionModule;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kFilter;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct JoinStreamConfig {
@@ -133,14 +125,12 @@ struct JoinStreamConfig {
   std::string functionDescription;
   std::string functionInitializerGroup;
   std::string functionModule;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kJoin;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct MultiJoinStreamConfig {
@@ -163,14 +153,12 @@ struct MultiJoinStreamConfig {
   std::string functionDescription;
   std::string functionInitializerGroup;
   std::string functionModule;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kMultiJoin;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct ProcessStreamConfig {
@@ -189,14 +177,12 @@ struct ProcessStreamConfig {
   std::string functionDescription;
   std::string functionInitializerGroup;
   std::string functionModule;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kProcess;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct FlatMapStreamConfig {
@@ -215,14 +201,12 @@ struct FlatMapStreamConfig {
   std::string functionDescription;
   std::string functionInitializerGroup;
   std::string functionModule;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kFlatMap;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct FlatMapIterableStreamConfig {
@@ -235,14 +219,12 @@ struct FlatMapIterableStreamConfig {
   double xPos{};
   double yPos{};
   std::string valueType;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kFlatMapIterable;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct KeyByStreamConfig {
@@ -262,14 +244,12 @@ struct KeyByStreamConfig {
   std::string functionDescription;
   std::string functionInitializerGroup;
   std::string functionModule;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kKeyBy;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct MergeStreamConfig {
@@ -281,14 +261,12 @@ struct MergeStreamConfig {
   std::vector<int> idSources;
   double xPos{};
   double yPos{};
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kMerge;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct SplitStreamConfig {
@@ -300,14 +278,12 @@ struct SplitStreamConfig {
   int idSource{};
   double xPos{};
   double yPos{};
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kSplit;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct CaseStreamConfig {
@@ -325,14 +301,12 @@ struct CaseStreamConfig {
   std::string functionDescription;
   std::string functionInitializerGroup;
   std::string functionModule;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kCase;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct WhenStreamConfig {
@@ -345,14 +319,12 @@ struct WhenStreamConfig {
   double xPos{};
   double yPos{};
   std::string valueType;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kWhen;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct SinkStreamConfig {
@@ -366,14 +338,12 @@ struct SinkStreamConfig {
   double yPos{};
   int idEndpoint{};
   std::string valueType;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kSink;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct QueryStreamConfig {
@@ -387,14 +357,12 @@ struct QueryStreamConfig {
   double yPos{};
   int idEndpoint{};
   std::string valueType;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kQuery;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct CycleLinkStreamConfig {
@@ -406,14 +374,12 @@ struct CycleLinkStreamConfig {
   int idSource{};
   double xPos{};
   double yPos{};
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kCycleLink;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 struct DelayStreamConfig {
@@ -432,14 +398,12 @@ struct DelayStreamConfig {
   std::string functionDescription;
   std::string functionInitializerGroup;
   std::string functionModule;
-  PropertiesMap properties;
+  PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kDelay;
   }
-  const YamlValue* GetProperty(const std::string& propName) const {
-    return detail::FindProperty(properties, propName);
-  }
+  const PropertiesReader& Properties() const { return properties; }
 };
 
 // StreamConfigRef — аналог Go interface StreamConfig.
