@@ -28,7 +28,7 @@ struct Handler final {
   void check(auto& sc) const {
     EXPECT_EQ(sc.stream().getName(), "grpc-input");
     EXPECT_EQ(sc.stream().getConfigId(), 42U);
-    EXPECT_EQ(sc.environment().getServiceConfigSnapshot()->name, "grpc-test");
+    EXPECT_EQ(sc.environment().getServiceName(), "grpc-test");
     EXPECT_EQ(&sc.logger(), &sc.environment().getLogger());
     ++callbacks;
   }

@@ -30,15 +30,17 @@ struct PoolConfig final : cfg::IConfig {
   std::vector<const cfg::TypeConfig*> GetTypes() const override { return {}; }
 };
 
-struct PoolEnvironment final : servicelib::IServiceEnvironment {
+struct PoolEnvironment final : servicelib::IRuntimeEnvironment {
   explicit PoolEnvironment(int slots = 2) : config(std::make_shared<PoolConfig>(slots)) {}
   std::shared_ptr<const PoolConfig> config{std::make_shared<PoolConfig>()};
   std::shared_ptr<const cfg::RuntimeConfig> snapshot{
       cfg::detail::MakeRuntimeConfigSnapshot<PoolConfig>(config)};
+  servicelib::pool::ITaskPool* getTaskPool(const std::string&) override { return nullptr; }
+  servicelib::pool::IPriorityTaskPool* getPriorityTaskPool(const std::string&) override { return nullptr; }
   std::shared_ptr<const cfg::RuntimeConfig> getRuntimeConfigSnapshot() const override {
     return snapshot;
   }
-  std::shared_ptr<const cfg::ServiceConfig> getServiceConfigSnapshot() const override {
+  std::shared_ptr<const cfg::ServiceConfig> getServiceConfigSnapshot() const {
     return {config, &config->service};
   }
   const std::string& getServiceName() const noexcept override { return config->service.name; }

@@ -72,7 +72,7 @@ private:
   std::shared_ptr<servicelib::detail::SingleUseEvent> changed_;
 };
 inline config::RedisStreamsEndpointConfig
-EndpointConfig(const IServiceEnvironment &env, int id) {
+EndpointConfig(const IRuntimeEnvironment &env, int id) {
   auto runtime = env.getRuntimeConfigSnapshot();
   auto value = runtime ? runtime->GetEndpointConfigByID(id) : std::nullopt;
   auto *c = value ? value->As<config::RedisStreamsEndpointConfig>() : nullptr;
@@ -82,7 +82,7 @@ EndpointConfig(const IServiceEnvironment &env, int id) {
   return result;
 }
 inline config::RedisStreamsDataConnectorConfig
-ConnectorConfig(const IServiceEnvironment &env, int id) {
+ConnectorConfig(const IRuntimeEnvironment &env, int id) {
   auto ep = EndpointConfig(env, id);
   auto runtime = env.getRuntimeConfigSnapshot();
   auto value = runtime->GetDataConnectorByID(ep.idDataConnector);

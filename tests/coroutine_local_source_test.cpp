@@ -42,12 +42,14 @@ class Config final : public servicelib::config::IConfig {
   servicelib::config::CustomDataConnectorConfig connector;
 };
 
-class Environment final : public servicelib::IServiceEnvironment {
+class Environment final : public servicelib::IRuntimeEnvironment {
  public:
+  servicelib::pool::ITaskPool* getTaskPool(const std::string&) override { return nullptr; }
+  servicelib::pool::IPriorityTaskPool* getPriorityTaskPool(const std::string&) override { return nullptr; }
   std::shared_ptr<const servicelib::config::RuntimeConfig> getRuntimeConfigSnapshot() const override {
     return std::make_shared<const servicelib::config::RuntimeConfig>(config_);
   }
-  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const override {
+  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const {
     auto service = std::make_shared<servicelib::config::ServiceConfig>();
     service->name = "local-coroutine-test";
     return service;

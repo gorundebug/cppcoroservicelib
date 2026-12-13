@@ -13,14 +13,14 @@ class BidirectionalStreamingEndpoint final
   using ErrorOutput =
       typename Endpoint<Req, Res, T, R, Handler, E>::ErrorOutput;
 
-  BidirectionalStreamingEndpoint(IServiceEnvironment& environment,
+  BidirectionalStreamingEndpoint(IRuntimeEnvironment& environment,
                                  int endpointId, Handler handler, Output output,
                                  bool hasResult, ErrorOutput errorOutput = {})
       : BidirectionalStreamingEndpoint(
             environment, endpointId, 0, std::move(handler),
             std::move(output), hasResult, std::move(errorOutput)) {}
 
-  BidirectionalStreamingEndpoint(IServiceEnvironment& environment,
+  BidirectionalStreamingEndpoint(IRuntimeEnvironment& environment,
                                  int endpointId, int streamConfigId,
                                  Handler handler, Output output, bool hasResult,
                                  ErrorOutput errorOutput = {})

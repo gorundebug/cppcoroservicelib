@@ -16,7 +16,7 @@ class TestSinkEndpointStream final
   using ErrorOutput =
       std::function<boost::asio::awaitable<void>(servicelib::MessageContext, servicelib::Payload<E>)>;
 
-  TestSinkEndpointStream(servicelib::IServiceEnvironment& environment, int id,
+  TestSinkEndpointStream(servicelib::IRuntimeEnvironment& environment, int id,
                          ResultOutput result = {}, ErrorOutput error = {},
                          std::size_t stream_config_id = 0)
       : environment_(environment),
@@ -25,7 +25,7 @@ class TestSinkEndpointStream final
         result_(std::move(result)),
         error_(std::move(error)) {}
 
-  servicelib::IServiceEnvironment& environment() const override {
+  servicelib::IRuntimeEnvironment& environment() const override {
     return environment_;
   }
   int endpointId() const noexcept override { return id_; }
@@ -43,7 +43,7 @@ class TestSinkEndpointStream final
   }
 
  private:
-  servicelib::IServiceEnvironment& environment_;
+  servicelib::IRuntimeEnvironment& environment_;
   int id_;
   std::size_t stream_config_id_;
   ResultOutput result_;

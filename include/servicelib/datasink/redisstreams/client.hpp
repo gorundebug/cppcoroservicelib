@@ -126,7 +126,7 @@ template <class T, class R, class Handler, class E = std::exception_ptr>
 class Endpoint {
   using Gate = servicelib::redisstreams::detail::Gate;
   struct Impl : std::enable_shared_from_this<Impl> {
-    IServiceEnvironment &env;
+    IRuntimeEnvironment &env;
     config::RedisStreamsEndpointConfig endpoint;
     std::shared_ptr<servicelib::redisstreams::Client> client;
     Handler handler;

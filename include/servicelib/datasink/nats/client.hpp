@@ -191,7 +191,7 @@ class Endpoint final {
   }
 
   [[nodiscard]] static StreamTraceIdentity resolveStreamIdentity(
-      const IServiceEnvironment& environment, std::size_t streamConfigId) {
+      const IRuntimeEnvironment& environment, std::size_t streamConfigId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     if (!runtime || streamConfigId == 0) return {};
     const auto stream = runtime->GetStreamConfigByID(
@@ -202,13 +202,13 @@ class Endpoint final {
   }
 
   [[nodiscard]] static std::string resolveServiceName(
-      const IServiceEnvironment& environment) {
+      const IRuntimeEnvironment& environment) {
     const auto service = environment.getServiceConfigSnapshot();
     return service ? service->name : std::string{};
   }
 
   static config::NatsEndpointConfig endpointConfig(
-      const IServiceEnvironment& environment, int endpointId) {
+      const IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto value =
         runtime ? runtime->GetEndpointConfigByID(endpointId) : std::nullopt;
@@ -222,7 +222,7 @@ class Endpoint final {
   }
 
   static config::NatsDataConnectorConfig connectorConfig(
-      const IServiceEnvironment& environment, int endpointId) {
+      const IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto endpoint = endpointConfig(environment, endpointId);
     const auto value = runtime->GetDataConnectorByID(endpoint.idDataConnector);
@@ -233,7 +233,7 @@ class Endpoint final {
     return *result;
   }
 
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   int endpointId_;
   std::atomic<bool> enabled_{false};
   bool producerStarted_{false};

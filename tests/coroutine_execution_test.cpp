@@ -49,7 +49,7 @@ class GraphDrainApp final
   std::shared_ptr<const servicelib::config::RuntimeConfig>
   getRuntimeConfigSnapshot() const override { return {}; }
   std::shared_ptr<const servicelib::config::ServiceConfig>
-  getServiceConfigSnapshot() const override { return {}; }
+  getServiceConfigSnapshot() const { return {}; }
 };
 
 class BlockingWorkers final {

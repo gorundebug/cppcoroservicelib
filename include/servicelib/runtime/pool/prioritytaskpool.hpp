@@ -3,7 +3,7 @@
 namespace servicelib::pool {
 class PriorityTaskPoolImpl final : public IPriorityTaskPool {
  public:
-  PriorityTaskPoolImpl(std::string name, IServiceEnvironment& env)
+  PriorityTaskPoolImpl(std::string name, IRuntimeEnvironment& env)
       : pool_(std::move(name), env) {}
   ~PriorityTaskPoolImpl() override {}
   const std::string& getName() const noexcept override {
@@ -20,7 +20,7 @@ class PriorityTaskPoolImpl final : public IPriorityTaskPool {
   detail_pool::QueuedPool<true> pool_;
 };
 inline std::unique_ptr<IPriorityTaskPool> makePriorityTaskPool(
-    std::string name, IServiceEnvironment& env) {
+    std::string name, IRuntimeEnvironment& env) {
   return std::make_unique<PriorityTaskPoolImpl>(std::move(name), env);
 }
 }  // namespace servicelib::pool

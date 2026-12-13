@@ -16,11 +16,13 @@ using Store = servicelib::store::HashMapJoinStorage<int>;
 using Values = servicelib::store::JoinValues;
 using namespace std::chrono_literals;
 
-struct JoinEnvironment final : servicelib::IServiceEnvironment {
+struct JoinEnvironment final : servicelib::IRuntimeEnvironment {
+  servicelib::pool::ITaskPool* getTaskPool(const std::string&) override { return nullptr; }
+  servicelib::pool::IPriorityTaskPool* getPriorityTaskPool(const std::string&) override { return nullptr; }
   std::shared_ptr<const servicelib::config::RuntimeConfig> getRuntimeConfigSnapshot() const override {
     return {};
   }
-  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const override {
+  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const {
     return {};
   }
   servicelib::log::Logger& getLogger() override { return servicelib::log::NoopLogger::instance(); }

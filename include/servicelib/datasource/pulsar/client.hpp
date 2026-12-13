@@ -64,7 +64,7 @@ public:
   using ErrorOutput = typename StreamContext::ErrorOutput;
   template <class Input>
   static std::shared_ptr<Self>
-  make(IServiceEnvironment &env, Input &input,
+  make(IRuntimeEnvironment &env, Input &input,
        std::shared_ptr<servicelib::pulsar::Client> client, Handler handler) {
     auto self = std::shared_ptr<Self>(new Self(
         env, input.getEndpointId(), std::move(client), std::move(handler),
@@ -88,7 +88,7 @@ public:
   // Direct construction factory is useful for applications with explicit
   // outputs.
   static std::shared_ptr<Self>
-  make(IServiceEnvironment &env, int id,
+  make(IRuntimeEnvironment &env, int id,
        std::shared_ptr<servicelib::pulsar::Client> client, Handler handler,
        Output output, bool hasResult, ErrorOutput errors = {}) {
     return std::shared_ptr<Self>(new Self(env, id, std::move(client),
@@ -185,7 +185,7 @@ public:
   }
 
 private:
-  Endpoint(IServiceEnvironment &env, int id,
+  Endpoint(IRuntimeEnvironment &env, int id,
            std::shared_ptr<servicelib::pulsar::Client> client, Handler handler,
            Output output, bool hasResult, ErrorOutput errors)
       : env_(env), id_(id),
@@ -305,7 +305,7 @@ private:
     if (error && !context.cancelled())
       co_await self->handler_.onError(context, self->stream_, error);
   }
-  IServiceEnvironment &env_;
+  IRuntimeEnvironment &env_;
   int id_;
   config::PulsarEndpointConfig endpoint_;
   std::shared_ptr<servicelib::pulsar::Client> client_;

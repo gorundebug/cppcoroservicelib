@@ -408,6 +408,8 @@ class ServerSubStreamApp final
   using Entry = servicelib::SubStream<int, std::string, ServerSubStreamApp>;
   explicit ServerSubStreamApp(std::string address)
       : config(std::move(address)), snapshot(std::make_shared<servicelib::config::RuntimeConfig>(config)) {}
+  servicelib::pool::ITaskPool* getTaskPool(const std::string&) override { return nullptr; }
+  servicelib::pool::IPriorityTaskPool* getPriorityTaskPool(const std::string&) override { return nullptr; }
   std::shared_ptr<const servicelib::config::RuntimeConfig> getRuntimeConfigSnapshot() const override { return snapshot; }
   void init() {
     servicelib::config::SubStreamConfig entryConfig;
@@ -430,7 +432,7 @@ class ServerSubStreamApp final
 class ServerSubStreamSink final : public servicelib::SinkEndpointStream<int, std::string> {
  public:
   explicit ServerSubStreamSink(ServerSubStreamApp& app) : app_(app) {}
-  servicelib::IServiceEnvironment& environment() const override { return app_; }
+  servicelib::IRuntimeEnvironment& environment() const override { return app_; }
   int endpointId() const noexcept override { return 601; }
   std::size_t streamConfigId() const noexcept override { return 612; }
   asio::awaitable<void> collectResult(servicelib::MessageContext context, servicelib::Payload<std::string> value) override {

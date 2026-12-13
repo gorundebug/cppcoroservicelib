@@ -122,7 +122,7 @@ template <class T, class R, class Handler, class E = std::exception_ptr>
 class Endpoint {
   using Gate = servicelib::pulsar::detail::Gate;
   struct Impl : std::enable_shared_from_this<Impl> {
-    IServiceEnvironment &env;
+    IRuntimeEnvironment &env;
     config::PulsarEndpointConfig endpoint;
     std::shared_ptr<servicelib::pulsar::Client> client;
     Handler handler;

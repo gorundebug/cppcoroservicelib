@@ -132,6 +132,8 @@ class SubStreamGrpcApp final
   SubStreamInvoke invoke;
   std::shared_ptr<servicelib::SubStream<int, std::string, SubStreamGrpcApp>> entry;
 
+  servicelib::pool::ITaskPool* getTaskPool(const std::string&) override { return nullptr; }
+  servicelib::pool::IPriorityTaskPool* getPriorityTaskPool(const std::string&) override { return nullptr; }
   std::shared_ptr<const servicelib::config::RuntimeConfig>
   getRuntimeConfigSnapshot() const override { return snapshot; }
   void delay(servicelib::Context, servicelib::pool::IDelayPool::Duration,
@@ -154,7 +156,7 @@ class SubStreamGrpcApp final
 class SubStreamGrpcSink final : public servicelib::SinkEndpointStream<int, std::string> {
  public:
   explicit SubStreamGrpcSink(SubStreamGrpcApp& app) : app_(app) {}
-  servicelib::IServiceEnvironment& environment() const override { return app_; }
+  servicelib::IRuntimeEnvironment& environment() const override { return app_; }
   int endpointId() const noexcept override { return 501; }
   std::size_t streamConfigId() const noexcept override { return 402; }
   asio::awaitable<void> collectResult(servicelib::MessageContext context,

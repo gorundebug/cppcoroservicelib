@@ -18,6 +18,7 @@
 #include <boost/asio/awaitable.hpp>
 
 #include <servicelib/runtime/common.hpp>
+#include <servicelib/runtime/base.hpp>
 #include <servicelib/runtime/config/config.hpp>
 #include <servicelib/runtime/environment/log/log.hpp>
 #include <servicelib/runtime/environment/environment.hpp>
@@ -71,7 +72,7 @@ class SourceStreamContext final {
     environment_ = &environment;
   }
 
-  [[nodiscard]] StreamBase& stream() const {
+  [[nodiscard]] IStream& stream() const {
     if (!stream_) throw std::logic_error("datasource has no input stream");
     return *stream_;
   }

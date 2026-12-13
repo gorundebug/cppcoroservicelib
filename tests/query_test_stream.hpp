@@ -19,10 +19,12 @@ class Config final : public servicelib::config::IConfig {
   std::vector<const servicelib::config::TypeConfig*> GetTypes() const override { return {}; }
 };
 
-class Environment final : public servicelib::IServiceEnvironment {
+class Environment final : public servicelib::IRuntimeEnvironment {
  public:
+  servicelib::pool::ITaskPool* getTaskPool(const std::string&) override { return nullptr; }
+  servicelib::pool::IPriorityTaskPool* getPriorityTaskPool(const std::string&) override { return nullptr; }
   std::shared_ptr<const servicelib::config::RuntimeConfig> getRuntimeConfigSnapshot() const override { return runtime_; }
-  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const override { return service_; }
+  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const { return service_; }
   servicelib::log::Logger& getLogger() override { return servicelib::log::NoopLogger::instance(); }
   servicelib::metrics::Metrics& getMetrics() override { return servicelib::metrics::NoopMetrics::instance(); }
   servicelib::tracing::Tracing* getTracing() override { return nullptr; }
@@ -35,7 +37,7 @@ class Environment final : public servicelib::IServiceEnvironment {
 template <typename T, typename R, typename E = std::exception_ptr>
 class Stream final : public servicelib::QueryEndpointStream<T, R, E> {
  public:
-  servicelib::IServiceEnvironment& environment() const override { return environment_; }
+  servicelib::IRuntimeEnvironment& environment() const override { return environment_; }
   int endpointId() const noexcept override { return 1; }
   std::size_t streamConfigId() const noexcept override { return 2; }
   boost::asio::awaitable<void> collectResult(servicelib::MessageContext, servicelib::Payload<R>) override { co_return; }

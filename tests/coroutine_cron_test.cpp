@@ -99,11 +99,13 @@ class CronConfig final : public servicelib::config::IConfig {
   std::vector<const servicelib::config::TypeConfig*> GetTypes() const override { return {}; }
   servicelib::config::CronDataConnectorConfig connector;
 };
-class CronEnvironment final : public servicelib::IServiceEnvironment {
+class CronEnvironment final : public servicelib::IRuntimeEnvironment {
  public:
   CronEnvironment() : runtime(std::make_shared<servicelib::config::RuntimeConfig>(config)) {}
+  servicelib::pool::ITaskPool* getTaskPool(const std::string&) override { return nullptr; }
+  servicelib::pool::IPriorityTaskPool* getPriorityTaskPool(const std::string&) override { return nullptr; }
   std::shared_ptr<const servicelib::config::RuntimeConfig> getRuntimeConfigSnapshot() const override { return runtime; }
-  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const override { return {}; }
+  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const { return {}; }
   servicelib::log::Logger& getLogger() override { return servicelib::log::NoopLogger::instance(); }
   servicelib::metrics::Metrics& getMetrics() override { return servicelib::metrics::NoopMetrics::instance(); }
   servicelib::tracing::Tracing* getTracing() override { return nullptr; }

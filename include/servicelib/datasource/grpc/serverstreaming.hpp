@@ -13,14 +13,14 @@ class ServerStreamingEndpoint final
   using ErrorOutput =
       typename Endpoint<Req, Res, T, R, Handler, E>::ErrorOutput;
 
-  ServerStreamingEndpoint(IServiceEnvironment& environment, int endpointId,
+  ServerStreamingEndpoint(IRuntimeEnvironment& environment, int endpointId,
                           Handler handler, Output output, bool hasResult,
                           ErrorOutput errorOutput = {})
       : ServerStreamingEndpoint(environment, endpointId, 0,
                                 std::move(handler), std::move(output),
                                 hasResult, std::move(errorOutput)) {}
 
-  ServerStreamingEndpoint(IServiceEnvironment& environment, int endpointId,
+  ServerStreamingEndpoint(IRuntimeEnvironment& environment, int endpointId,
                           int streamConfigId, Handler handler, Output output,
                           bool hasResult, ErrorOutput errorOutput = {})
       : Endpoint<Req, Res, T, R, Handler, E>(

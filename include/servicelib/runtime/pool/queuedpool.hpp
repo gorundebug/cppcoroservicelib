@@ -50,7 +50,7 @@ class QueuedPool {
       std::multimap<std::chrono::steady_clock::time_point, std::weak_ptr<Task>>;
 
   struct State {
-    State(std::string poolName, IServiceEnvironment& environment)
+    State(std::string poolName, IRuntimeEnvironment& environment)
         : name(std::move(poolName)),
           env(environment),
           executor(detail::ParallelExecutorRegistry::Get()),
@@ -93,7 +93,7 @@ class QueuedPool {
           {{"event", Priority ? "task_expired" : "task_cancelled"}});
     }
     std::string name;
-    IServiceEnvironment& env;
+    IRuntimeEnvironment& env;
     boost::asio::any_io_executor executor;
     boost::asio::strand<boost::asio::any_io_executor> strand;
     std::optional<boost::asio::steady_timer> managerTimer, lifecycleDeadline, deadlineTimer;
@@ -130,7 +130,7 @@ class QueuedPool {
   };
 
  public:
-  QueuedPool(std::string name, IServiceEnvironment& env)
+  QueuedPool(std::string name, IRuntimeEnvironment& env)
       : state_(detail::MakeStrandOwned<State>(std::move(name), env)) {}
 
   ~QueuedPool() {

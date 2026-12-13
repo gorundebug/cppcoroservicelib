@@ -100,7 +100,7 @@ class ConsumerClient {
 
 class LibrdkafkaConsumerClient final : public ConsumerClient {
  public:
-  LibrdkafkaConsumerClient(IServiceEnvironment& environment, int endpointId)
+  LibrdkafkaConsumerClient(IRuntimeEnvironment& environment, int endpointId)
       : LibrdkafkaConsumerClient(environment, endpointId,
                                 resolveIdentity(environment, endpointId)) {}
 
@@ -341,7 +341,7 @@ class LibrdkafkaConsumerClient final : public ConsumerClient {
     std::string topic;
   };
 
-  LibrdkafkaConsumerClient(IServiceEnvironment& environment, int endpointId,
+  LibrdkafkaConsumerClient(IRuntimeEnvironment& environment, int endpointId,
                            EndpointIdentity identity)
       : environment_(environment),
         endpointId_(endpointId),
@@ -351,7 +351,7 @@ class LibrdkafkaConsumerClient final : public ConsumerClient {
         statistics_(environment.getMetrics(), "consumer") {}
 
   [[nodiscard]] static EndpointIdentity resolveIdentity(
-      const IServiceEnvironment& environment, int endpointId) {
+      const IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto endpointRef =
         runtime ? runtime->GetEndpointConfigByID(endpointId) : std::nullopt;
@@ -713,7 +713,7 @@ class LibrdkafkaConsumerClient final : public ConsumerClient {
   RestoreCheckpoint restore_;
   bool restoring_{};
   std::shared_ptr<Assignments> assignments_ = std::make_shared<Assignments>();
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   int endpointId_;
   int connectorId_;
   std::string topic_;
@@ -734,7 +734,7 @@ class ProducerAdapter final {
  public:
   using Consumer = std::function<boost::asio::awaitable<void>(MessageContext, Payload<ConsumerMessage>)>;
   using ErrorConsumer = std::function<boost::asio::awaitable<void>(Context, std::exception_ptr)>;
-  ProducerAdapter(ConsumerClient& client, IServiceEnvironment& environment,
+  ProducerAdapter(ConsumerClient& client, IRuntimeEnvironment& environment,
                   std::string connector, std::string endpoint)
       : client_(client), tracingEnabled_(environment.getTracing() != nullptr),
         observations_(std::make_shared<servicelib::detail::SourceMetrics>(
@@ -841,7 +841,7 @@ class Endpoint final {
 
   template <typename InputStreamType>
   static std::shared_ptr<Endpoint> make(
-      IServiceEnvironment& environment,
+      IRuntimeEnvironment& environment,
       InputStreamType& input, ConsumerClient& consumer,
       Handler handler) {
     auto endpoint = std::shared_ptr<Endpoint>(new Endpoint(
@@ -867,7 +867,7 @@ class Endpoint final {
   }
 
  private:
-  Endpoint(IServiceEnvironment& environment, int endpointId,
+  Endpoint(IRuntimeEnvironment& environment, int endpointId,
            int streamConfigId, ConsumerClient& consumer, Handler handler,
            Output output, bool hasResult, ErrorOutput errorOutput = {})
       : producer_(consumer, environment, connectorConfig(environment, endpointId).name,
@@ -903,7 +903,7 @@ class Endpoint final {
 
  private:
   static config::KafkaEndpointConfig endpointConfig(
-      const IServiceEnvironment& environment, int endpointId) {
+      const IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto value =
         runtime ? runtime->GetEndpointConfigByID(endpointId) : std::nullopt;
@@ -917,7 +917,7 @@ class Endpoint final {
   }
 
   static config::KafkaDataConnectorConfig connectorConfig(
-      const IServiceEnvironment& environment, int endpointId) {
+      const IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto endpoint = endpointConfig(environment, endpointId);
     const auto value = runtime->GetDataConnectorByID(endpoint.idDataConnector);
@@ -929,7 +929,7 @@ class Endpoint final {
   }
 
   detail::ProducerAdapter producer_;
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   int endpointId_{};
   bool started_{};
   Implementation implementation_;

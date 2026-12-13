@@ -742,13 +742,13 @@ class BeastEndpoint final : public IBeastEndpoint {
   using Output = typename StreamContext::Output;
   using ErrorOutput = typename StreamContext::ErrorOutput;
 
-  BeastEndpoint(IServiceEnvironment& environment, int endpointId,
+  BeastEndpoint(IRuntimeEnvironment& environment, int endpointId,
                 Handler handler, Output output, bool hasResult,
                 ErrorOutput errorOutput = {})
       : BeastEndpoint(environment, endpointId, 0, std::move(handler),
                       std::move(output), hasResult, std::move(errorOutput)) {}
 
-  BeastEndpoint(IServiceEnvironment& environment, int endpointId,
+  BeastEndpoint(IRuntimeEnvironment& environment, int endpointId,
                 int streamConfigId, Handler handler, Output output,
                 bool hasResult, ErrorOutput errorOutput = {})
       : environment_(environment),
@@ -1028,7 +1028,7 @@ co_await boost::asio::this_coro::reset_cancellation_state(
     return method == method_;
   }
   static config::HttpEndpointConfig endpointConfig(
-      const IServiceEnvironment& environment, int endpointId) {
+      const IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     if (!runtime) throw std::invalid_argument("runtime config is null");
     const auto endpoint =
@@ -1042,7 +1042,7 @@ co_await boost::asio::this_coro::reset_cancellation_state(
     return *http;
   }
   static config::HttpDataConnectorConfig connectorConfig(
-      const IServiceEnvironment& environment, int endpointId) {
+      const IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto endpoint = endpointConfig(environment, endpointId);
     const auto connector = runtime
@@ -1061,7 +1061,7 @@ co_await boost::asio::this_coro::reset_cancellation_state(
     return *http;
   }
   static StreamTraceIdentity resolveStreamIdentity(
-      const IServiceEnvironment& environment, int streamConfigId) {
+      const IRuntimeEnvironment& environment, int streamConfigId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto stream = runtime && streamConfigId != 0
                             ? runtime->GetStreamConfigByID(streamConfigId)
@@ -1085,7 +1085,7 @@ co_await boost::asio::this_coro::reset_cancellation_state(
     }
   }
 
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   int endpointId_;
   bool tracingEngineAvailable_;
   StreamTraceIdentity streamIdentity_;
@@ -1119,7 +1119,7 @@ class BeastEndpointConsumer final {
   using Endpoint = BeastEndpoint<T, R, Handler, E>;
 
   static std::shared_ptr<BeastEndpointConsumer> make(
-      IServiceEnvironment& environment, Input& input,
+      IRuntimeEnvironment& environment, Input& input,
       Handler handler) {
     auto consumer = std::shared_ptr<BeastEndpointConsumer>(
         new BeastEndpointConsumer(environment, input,
@@ -1137,7 +1137,7 @@ class BeastEndpointConsumer final {
   }
 
  private:
-  BeastEndpointConsumer(IServiceEnvironment& environment,
+  BeastEndpointConsumer(IRuntimeEnvironment& environment,
                         Input& input, Handler handler)
       : input_(input),
         endpoint_(std::make_shared<Endpoint>(
@@ -1167,7 +1167,7 @@ class BeastDataSource final {
  public:
   template <typename Input>
   [[nodiscard]] static std::shared_ptr<BeastDataSource> make(
-      IServiceEnvironment& environment, const Input& input,
+      IRuntimeEnvironment& environment, const Input& input,
       std::unique_ptr<servicelib::http::Server> server = {}) {
     return std::shared_ptr<BeastDataSource>(new BeastDataSource(
         environment, connectorIdForEndpoint(environment, input.getEndpointId()),
@@ -1249,7 +1249,7 @@ class BeastDataSource final {
 
 
  private:
-  BeastDataSource(IServiceEnvironment& environment, int connectorId,
+  BeastDataSource(IRuntimeEnvironment& environment, int connectorId,
                   std::unique_ptr<servicelib::http::Server> server)
       : environment_(environment),
         connectorId_(connectorId),
@@ -1258,7 +1258,7 @@ class BeastDataSource final {
   }
 
   [[nodiscard]] static int connectorIdForEndpoint(
-      IServiceEnvironment& environment, int endpointId) {
+      IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto endpoint =
         runtime ? runtime->GetEndpointConfigByID(endpointId) : std::nullopt;
@@ -1268,7 +1268,7 @@ class BeastDataSource final {
     return endpoint->GetIdDataConnector();
   }
 
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   int connectorId_;
   std::unique_ptr<servicelib::http::Server> server_;
   std::unordered_map<int, std::shared_ptr<IBeastEndpoint>> endpoints_;

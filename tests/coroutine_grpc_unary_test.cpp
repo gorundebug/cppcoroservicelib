@@ -45,13 +45,15 @@ class Config final : public servicelib::config::IConfig {
   servicelib::config::GrpcEndpointConfig endpoints[2];
 };
 
-class Environment final : public servicelib::IServiceEnvironment {
+class Environment final : public servicelib::IRuntimeEnvironment {
  public:
   Environment() : runtime_(std::make_shared<servicelib::config::RuntimeConfig>(config_)) {
     service_.name = "coroutine-grpc-test";
   }
+  servicelib::pool::ITaskPool* getTaskPool(const std::string&) override { return nullptr; }
+  servicelib::pool::IPriorityTaskPool* getPriorityTaskPool(const std::string&) override { return nullptr; }
   std::shared_ptr<const servicelib::config::RuntimeConfig> getRuntimeConfigSnapshot() const override { return runtime_; }
-  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const override {
+  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const {
     return std::make_shared<const servicelib::config::ServiceConfig>(service_);
   }
   servicelib::log::Logger& getLogger() override { return log_; }

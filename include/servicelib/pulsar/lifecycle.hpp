@@ -72,7 +72,7 @@ private:
   std::shared_ptr<servicelib::detail::SingleUseEvent> changed_;
 };
 inline config::PulsarEndpointConfig
-EndpointConfig(const IServiceEnvironment &env, int id) {
+EndpointConfig(const IRuntimeEnvironment &env, int id) {
   auto runtime = env.getRuntimeConfigSnapshot();
   auto value = runtime ? runtime->GetEndpointConfigByID(id) : std::nullopt;
   auto *c = value ? value->As<config::PulsarEndpointConfig>() : nullptr;
@@ -81,7 +81,7 @@ EndpointConfig(const IServiceEnvironment &env, int id) {
   return *c;
 }
 inline config::PulsarDataConnectorConfig
-ConnectorConfig(const IServiceEnvironment &env, int id) {
+ConnectorConfig(const IRuntimeEnvironment &env, int id) {
   auto ep = EndpointConfig(env, id);
   auto runtime = env.getRuntimeConfigSnapshot();
   auto value = runtime->GetDataConnectorByID(ep.idDataConnector);

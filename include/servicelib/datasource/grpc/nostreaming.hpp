@@ -13,14 +13,14 @@ class NoStreamingEndpoint final : public Endpoint<Req, Res, T, R, Handler, E> {
   using ErrorOutput =
       typename Endpoint<Req, Res, T, R, Handler, E>::ErrorOutput;
 
-  NoStreamingEndpoint(IServiceEnvironment& environment, int endpointId,
+  NoStreamingEndpoint(IRuntimeEnvironment& environment, int endpointId,
                       Handler handler, Output output, bool hasResult,
                       ErrorOutput errorOutput = {})
       : NoStreamingEndpoint(environment, endpointId, 0, std::move(handler),
                             std::move(output), hasResult,
                             std::move(errorOutput)) {}
 
-  NoStreamingEndpoint(IServiceEnvironment& environment, int endpointId,
+  NoStreamingEndpoint(IRuntimeEnvironment& environment, int endpointId,
                       int streamConfigId, Handler handler, Output output,
                       bool hasResult, ErrorOutput errorOutput = {})
       : Endpoint<Req, Res, T, R, Handler, E>(

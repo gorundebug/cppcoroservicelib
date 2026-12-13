@@ -54,7 +54,7 @@ class EndpointState final {
   using Output = typename StreamContext::Output;
   using ErrorOutput = typename StreamContext::ErrorOutput;
 
-  EndpointState(IServiceEnvironment& environment, int endpointId, int streamConfigId,
+  EndpointState(IRuntimeEnvironment& environment, int endpointId, int streamConfigId,
                 Producer& producer, Handler handler, Output output,
                 bool hasResult, std::string connectorName, std::string endpointName,
                 ErrorOutput errorOutput)
@@ -390,7 +390,7 @@ class EndpointState final {
   }
 
   static StreamTraceIdentity resolveStreamIdentity(
-      const IServiceEnvironment& environment, int streamConfigId) {
+      const IRuntimeEnvironment& environment, int streamConfigId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     if (!runtime || streamConfigId == 0) return {};
     const auto stream = runtime->GetStreamConfigByID(streamConfigId);
@@ -398,7 +398,7 @@ class EndpointState final {
                   : StreamTraceIdentity{};
   }
 
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   int endpointId_;
   bool tracingEnabled_{};
   StreamTraceIdentity streamIdentity_;

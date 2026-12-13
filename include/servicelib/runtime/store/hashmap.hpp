@@ -38,10 +38,7 @@ class HashMapJoinStorage final : public IJoinStorage<K> {
   HashMapJoinStorage(IServiceEnvironment& env, JoinStorageConfig config)
       : state_(detail::MakeStrandOwned<State>(
             detail::ParallelExecutorRegistry::Get(), std::move(config),
-            env.getMetrics(), [&env] {
-              const auto service = env.getServiceConfigSnapshot();
-              return service ? service->name : std::string{};
-            }())) {}
+            env.getMetrics(), env.getServiceName())) {}
   ~HashMapJoinStorage() override {
     std::lock_guard lock(state_->mutex);
     if (state_->running) std::terminate();

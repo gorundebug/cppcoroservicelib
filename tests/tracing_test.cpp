@@ -408,7 +408,7 @@ class ScopeTestEnvironment final
     service_->name = std::move(name);
   }
   std::shared_ptr<const servicelib::config::ServiceConfig>
-  getServiceConfigSnapshot() const override {
+  getServiceConfigSnapshot() const {
     ++configReads;
     return service_;
   }

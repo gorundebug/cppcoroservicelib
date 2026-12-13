@@ -56,7 +56,7 @@ class DelayPoolImpl final : public IDelayPool {
   };
 
   struct SharedState final {
-    explicit SharedState(IServiceEnvironment& environment)
+    explicit SharedState(IRuntimeEnvironment& environment)
         : env(environment),
           executor(detail::ParallelExecutorRegistry::Get()),
           strand(boost::asio::make_strand(executor)) {
@@ -84,7 +84,7 @@ class DelayPoolImpl final : public IDelayPool {
                          {{"event", "task_rejected"}});
     }
 
-    IServiceEnvironment& env;
+    IRuntimeEnvironment& env;
     boost::asio::any_io_executor executor;
     // Queue/timer ownership is confined to this strand, never user callbacks.
     boost::asio::strand<boost::asio::any_io_executor> strand;
@@ -110,7 +110,7 @@ class DelayPoolImpl final : public IDelayPool {
   };
 
  public:
-  explicit DelayPoolImpl(IServiceEnvironment& env)
+  explicit DelayPoolImpl(IRuntimeEnvironment& env)
       : state_(servicelib::detail::MakeStrandOwned<SharedState>(env)) {}
 
   ~DelayPoolImpl() override {
@@ -384,7 +384,7 @@ class DelayPoolImpl final : public IDelayPool {
   std::shared_ptr<SharedState> state_;
 };
 
-inline std::unique_ptr<IDelayPool> makeDelayPool(IServiceEnvironment& env) {
+inline std::unique_ptr<IDelayPool> makeDelayPool(IRuntimeEnvironment& env) {
   return std::make_unique<DelayPoolImpl>(env);
 }
 

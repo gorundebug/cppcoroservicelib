@@ -68,7 +68,7 @@ class Endpoint final : public IEndpoint {
 
   template <typename InputStreamType>
   static std::shared_ptr<Endpoint> make(
-      IServiceEnvironment& environment,
+      IRuntimeEnvironment& environment,
       InputStreamType& input, DataProducer<Input>& producer,
       Handler& handler) {
     auto endpoint = std::shared_ptr<Endpoint>(new Endpoint(
@@ -93,7 +93,7 @@ class Endpoint final : public IEndpoint {
     return endpoint;
   }
 
-  Endpoint(IServiceEnvironment& environment, int endpointId,
+  Endpoint(IRuntimeEnvironment& environment, int endpointId,
            DataProducer<Input>& producer, Handler handler, Output output,
            bool hasResult, ErrorOutput errorOutput = {})
       : Endpoint(environment, endpointId, 0, producer, std::move(handler),
@@ -102,7 +102,7 @@ class Endpoint final : public IEndpoint {
                  endpointConfig(environment, endpointId).name,
                  std::move(errorOutput)) {}
 
-  Endpoint(IServiceEnvironment& environment, int endpointId, int streamConfigId,
+  Endpoint(IRuntimeEnvironment& environment, int endpointId, int streamConfigId,
            DataProducer<Input>& producer, Handler handler, Output output,
            bool hasResult, ErrorOutput errorOutput = {})
       : Endpoint(environment, endpointId, streamConfigId, producer,
@@ -111,7 +111,7 @@ class Endpoint final : public IEndpoint {
                  endpointConfig(environment, endpointId).name,
                  std::move(errorOutput)) {}
 
-  Endpoint(IServiceEnvironment& environment, int endpointId,
+  Endpoint(IRuntimeEnvironment& environment, int endpointId,
            DataProducer<Input>& producer, Handler handler, Output output,
            bool hasResult, std::string connectorName, std::string endpointName,
            ErrorOutput errorOutput = {}, bool processInline = true)
@@ -120,7 +120,7 @@ class Endpoint final : public IEndpoint {
                  std::move(endpointName), std::move(errorOutput), processInline,
                  "local.input") {}
 
-  Endpoint(IServiceEnvironment& environment, int endpointId, int streamConfigId,
+  Endpoint(IRuntimeEnvironment& environment, int endpointId, int streamConfigId,
            DataProducer<Input>& producer, Handler handler, Output output,
            bool hasResult, std::string connectorName, std::string endpointName,
            ErrorOutput errorOutput = {}, bool /*processInline*/ = true,
@@ -141,7 +141,7 @@ class Endpoint final : public IEndpoint {
                  std::move(connectorName), endpointName_) {}
 
  private:
-  Endpoint(IServiceEnvironment& environment, int endpointId, int streamConfigId,
+  Endpoint(IRuntimeEnvironment& environment, int endpointId, int streamConfigId,
            DataProducer<Input>& producer, Handler& handler, Output output,
            bool hasResult, ErrorOutput errorOutput, std::nullptr_t)
       : environment_(environment),
@@ -459,7 +459,7 @@ class Endpoint final : public IEndpoint {
   }
 
   static config::CustomEndpointConfig endpointConfig(
-      const IServiceEnvironment& environment, int endpointId) {
+      const IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto value =
         runtime ? runtime->GetEndpointConfigByID(endpointId) : std::nullopt;
@@ -471,7 +471,7 @@ class Endpoint final : public IEndpoint {
   }
 
   static config::CustomDataConnectorConfig connectorConfig(
-      const IServiceEnvironment& environment, int endpointId) {
+      const IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto endpoint = endpointConfig(environment, endpointId);
     const auto value = runtime->GetDataConnectorByID(endpoint.idDataConnector);
@@ -483,7 +483,7 @@ class Endpoint final : public IEndpoint {
   }
 
   static StreamTraceIdentity resolveStreamIdentity(
-      const IServiceEnvironment& environment, int streamConfigId) {
+      const IRuntimeEnvironment& environment, int streamConfigId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     if (!runtime || streamConfigId == 0) return {};
     const auto stream = runtime->GetStreamConfigByID(streamConfigId);
@@ -491,7 +491,7 @@ class Endpoint final : public IEndpoint {
                   : StreamTraceIdentity{};
   }
 
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   int endpointId_;
   bool tracingEngineAvailable_;
   StreamTraceIdentity streamIdentity_;

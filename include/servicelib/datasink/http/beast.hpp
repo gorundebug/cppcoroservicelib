@@ -344,7 +344,7 @@ class BeastEndpoint final : public IEndpoint {
   }
 
   [[nodiscard]] static StreamTraceIdentity resolveStreamIdentity(
-      const IServiceEnvironment& environment, std::size_t streamConfigId) {
+      const IRuntimeEnvironment& environment, std::size_t streamConfigId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     if (!runtime || streamConfigId == 0) return {};
     const auto stream = runtime->GetStreamConfigByID(
@@ -355,13 +355,13 @@ class BeastEndpoint final : public IEndpoint {
   }
 
   [[nodiscard]] static std::string resolveServiceName(
-      const IServiceEnvironment& environment) {
+      const IRuntimeEnvironment& environment) {
     const auto service = environment.getServiceConfigSnapshot();
     return service ? service->name : std::string{};
   }
 
   static config::HttpEndpointConfig endpointConfig(
-      const IServiceEnvironment& environment, int endpointId) {
+      const IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     if (!runtime) throw std::invalid_argument("runtime config is null");
     const auto endpoint = runtime->GetEndpointConfigByID(endpointId);
@@ -375,7 +375,7 @@ class BeastEndpoint final : public IEndpoint {
   }
 
   static config::HttpDataConnectorConfig connectorConfig(
-      const IServiceEnvironment& environment, int endpointId) {
+      const IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     if (!runtime) throw std::invalid_argument("runtime config is null");
     const auto endpoint = endpointConfig(environment, endpointId);
@@ -393,7 +393,7 @@ class BeastEndpoint final : public IEndpoint {
     return *http;
   }
 
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   int endpointId_;
   bool tracingEngineAvailable_;
   StreamTraceIdentity streamIdentity_;
@@ -517,13 +517,13 @@ class BeastDataSink final {
 
 
  private:
-  BeastDataSink(IServiceEnvironment& environment, int connectorId)
+  BeastDataSink(IRuntimeEnvironment& environment, int connectorId)
       : environment_(environment), connectorId_(connectorId) {
     static_cast<void>(config());
   }
 
   [[nodiscard]] static int connectorIdForEndpoint(
-      IServiceEnvironment& environment, int endpointId) {
+      IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto endpoint =
         runtime ? runtime->GetEndpointConfigByID(endpointId) : std::nullopt;
@@ -533,7 +533,7 @@ class BeastDataSink final {
     return endpoint->GetIdDataConnector();
   }
 
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   int connectorId_;
   std::vector<std::shared_ptr<IEndpoint>> endpoints_;
   std::unordered_map<int, std::shared_ptr<IEndpoint>> endpointsById_;

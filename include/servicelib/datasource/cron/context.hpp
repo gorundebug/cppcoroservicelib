@@ -12,7 +12,7 @@ class StreamContext final {
  public:
   using Collectors = servicelib::SourceStreamContext<T, R, E>;
 
-  StreamContext(Input& input, IServiceEnvironment& environment,
+  StreamContext(Input& input, IRuntimeEnvironment& environment,
                 typename Collectors::Output output,
                 typename Collectors::ErrorOutput errorOutput)
       : input_(input),
@@ -23,7 +23,7 @@ class StreamContext final {
   StreamContext& operator=(const StreamContext&) = delete;
 
   [[nodiscard]] Input& stream() const noexcept { return input_; }
-  [[nodiscard]] IServiceEnvironment& environment() const noexcept {
+  [[nodiscard]] IRuntimeEnvironment& environment() const noexcept {
     return environment_;
   }
   [[nodiscard]] log::Logger& logger() const { return environment_.getLogger(); }
@@ -40,7 +40,7 @@ class StreamContext final {
 
  private:
   Input& input_;
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   Collectors collectors_;
 };
 

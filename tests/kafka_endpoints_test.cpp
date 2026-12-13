@@ -195,7 +195,7 @@ class TestEnvironment final : public servicelib::IRuntimeEnvironment {
         runtimeConfig_);
   }
   std::shared_ptr<const servicelib::config::ServiceConfig>
-  getServiceConfigSnapshot() const override {
+  getServiceConfigSnapshot() const {
     return std::make_shared<const servicelib::config::ServiceConfig>(service_);
   }
   servicelib::log::Logger& getLogger() override { return log_; }

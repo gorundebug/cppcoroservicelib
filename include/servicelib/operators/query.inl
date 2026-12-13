@@ -56,7 +56,7 @@ class Query final : public TransformStream<R, C>,
     return consumeResult(std::move(ctx), Payload<R>::make(std::move(value)));
   }
 
-  [[nodiscard]] IServiceEnvironment& environment() const override {
+  [[nodiscard]] IRuntimeEnvironment& environment() const override {
     return *this->getEnv();
   }
   [[nodiscard]] int endpointId() const noexcept override { return endpointId_; }

@@ -47,11 +47,6 @@ class IServiceEnvironment {
     });
   }
 
-  virtual std::shared_ptr<const config::RuntimeConfig>
-  getRuntimeConfigSnapshot() const = 0;
-  virtual std::shared_ptr<const config::ServiceConfig>
-  getServiceConfigSnapshot() const = 0;
-
   // Stable graph identity. Concrete service environments cache this value
   // while the graph is initialized so telemetry never reads configuration on
   // the message hot path.
@@ -79,6 +74,13 @@ class IServiceEnvironment {
 class IRuntimeEnvironment : public IServiceEnvironment {
  public:
   ~IRuntimeEnvironment() override = default;
+
+  virtual std::shared_ptr<const config::ServiceConfig>
+  getServiceConfigSnapshot() const = 0;
+
+  virtual std::shared_ptr<const config::RuntimeConfig>
+  getRuntimeConfigSnapshot() const = 0;
+
 
   virtual pool::ITaskPool* getTaskPool(const std::string& name) = 0;
   virtual pool::IPriorityTaskPool* getPriorityTaskPool(

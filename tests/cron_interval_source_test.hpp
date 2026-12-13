@@ -45,7 +45,7 @@ class Environment final : public servicelib::IRuntimeEnvironment {
   servicelib::pool::ITaskPool* getTaskPool(const std::string&) override { return nullptr; }
   servicelib::pool::IPriorityTaskPool* getPriorityTaskPool(const std::string&) override { return nullptr; }
   std::shared_ptr<const servicelib::config::RuntimeConfig> getRuntimeConfigSnapshot() const override { return runtime_; }
-  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const override { return std::make_shared<servicelib::config::ServiceConfig>(); }
+  std::shared_ptr<const servicelib::config::ServiceConfig> getServiceConfigSnapshot() const { return std::make_shared<servicelib::config::ServiceConfig>(); }
   servicelib::log::Logger& getLogger() override { return servicelib::log::NoopLogger::instance(); }
   servicelib::metrics::Metrics& getMetrics() override { return servicelib::metrics::NoopMetrics::instance(); }
   servicelib::tracing::Tracing* getTracing() override { return nullptr; }

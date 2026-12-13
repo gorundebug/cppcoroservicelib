@@ -158,7 +158,7 @@ class DataSource final {
  public:
   template <typename Input>
   [[nodiscard]] static std::shared_ptr<DataSource> make(
-      IServiceEnvironment& environment, const Input& input) {
+      IRuntimeEnvironment& environment, const Input& input) {
     return std::shared_ptr<DataSource>(new DataSource(
         environment, connectorIdForEndpoint(environment, input.getEndpointId())));
   }
@@ -199,13 +199,13 @@ class DataSource final {
   }
 
  private:
-  DataSource(IServiceEnvironment& environment, int connectorId)
+  DataSource(IRuntimeEnvironment& environment, int connectorId)
       : environment_(environment), connectorId_(connectorId) {
     static_cast<void>(config());
   }
 
   [[nodiscard]] static int connectorIdForEndpoint(
-      IServiceEnvironment& environment, int endpointId) {
+      IRuntimeEnvironment& environment, int endpointId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     const auto endpoint =
         runtime ? runtime->GetEndpointConfigByID(endpointId) : std::nullopt;
@@ -215,7 +215,7 @@ class DataSource final {
     return endpoint->GetIdDataConnector();
   }
 
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   int connectorId_;
   std::unordered_map<int, std::shared_ptr<IEndpoint>> endpoints_;
 };
@@ -235,13 +235,13 @@ class Endpoint : public IEndpoint {
   using ErrorOutput = typename StreamContext::ErrorOutput;
 
  protected:
-  Endpoint(IServiceEnvironment& environment, int endpointId,
+  Endpoint(IRuntimeEnvironment& environment, int endpointId,
            api::GrpcMethodType expectedMethod, Handler handler, Output output,
            bool hasResult, ErrorOutput errorOutput = {})
       : Endpoint(environment, endpointId, 0, expectedMethod, std::move(handler),
                  std::move(output), hasResult, std::move(errorOutput)) {}
 
-  Endpoint(IServiceEnvironment& environment, int endpointId, int streamConfigId,
+  Endpoint(IRuntimeEnvironment& environment, int endpointId, int streamConfigId,
            api::GrpcMethodType expectedMethod, Handler handler, Output output,
            bool hasResult, ErrorOutput errorOutput = {})
       : environment_(environment),
@@ -536,7 +536,7 @@ class Endpoint : public IEndpoint {
 
  private:
   static StreamTraceIdentity resolveStreamIdentity(
-      const IServiceEnvironment& environment, int streamConfigId) {
+      const IRuntimeEnvironment& environment, int streamConfigId) {
     const auto runtime = environment.getRuntimeConfigSnapshot();
     if (!runtime || streamConfigId == 0) return {};
     const auto stream = runtime->GetStreamConfigByID(streamConfigId);
@@ -544,7 +544,7 @@ class Endpoint : public IEndpoint {
                   : StreamTraceIdentity{};
   }
 
-  IServiceEnvironment& environment_;
+  IRuntimeEnvironment& environment_;
   int endpointId_;
   bool tracingEngineAvailable_;
   StreamTraceIdentity streamIdentity_;
@@ -564,7 +564,7 @@ template <typename Input, typename Endpoint, typename Handler>
 class EndpointConsumer final {
  public:
   static std::shared_ptr<EndpointConsumer> make(
-      IServiceEnvironment& environment, Input& input,
+      IRuntimeEnvironment& environment, Input& input,
       Handler handler) {
     auto result = std::shared_ptr<EndpointConsumer>(new EndpointConsumer(
         environment, input, std::move(handler)));
@@ -577,7 +577,7 @@ class EndpointConsumer final {
   }
 
  private:
-  EndpointConsumer(IServiceEnvironment& environment,
+  EndpointConsumer(IRuntimeEnvironment& environment,
                    Input& input, Handler handler)
       : input_(input),
         endpoint_(std::make_shared<Endpoint>(

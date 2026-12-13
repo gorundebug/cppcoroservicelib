@@ -27,7 +27,7 @@ class StreamContext final : public SinkStreamContext<T, R, E> {
       : Base(std::move(result), std::move(error)), stream_(stream) {}
   StreamContext(const StreamContext&) = delete;
   StreamContext& operator=(const StreamContext&) = delete;
-  [[nodiscard]] QueryEndpointStream<T, R, E>& stream() const noexcept { return stream_; }
+  [[nodiscard]] QueryStreamIdentity& stream() const noexcept { return stream_; }
   [[nodiscard]] IServiceEnvironment& environment() const { return stream_.environment(); }
   [[nodiscard]] log::Logger& logger() const { return environment().getLogger(); }
  private:

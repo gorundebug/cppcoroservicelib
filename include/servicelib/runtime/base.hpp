@@ -89,7 +89,19 @@ class StreamBuilderContext;
 class StreamVerifyContext;
 struct TopologyPrinter;
 
-class StreamBase : public NotCopyableOrMovable {
+// Business-facing stream metadata. Runtime configuration is not part of this view.
+class IStream {
+ public:
+  virtual ~IStream() = default;
+  virtual size_t getId() const noexcept = 0;
+  virtual size_t getConfigId() const noexcept = 0;
+  virtual const std::string& getName() const noexcept = 0;
+  virtual const std::string& getPipeline() const noexcept = 0;
+  virtual const std::string& getComponent() const noexcept = 0;
+  virtual IServiceEnvironment* getEnv() const noexcept = 0;
+};
+
+class StreamBase : public IStream, public NotCopyableOrMovable {
   template <typename, typename>
   friend class StreamExecutionEnvironment;
   template <typename>

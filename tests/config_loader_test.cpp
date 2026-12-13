@@ -1,3 +1,4 @@
+#include <servicelib/runtime/environment/environment.hpp>
 #include <cassert>
 #include <array>
 #include <chrono>
@@ -505,4 +506,11 @@ pool:
   assert(largeTyped->pool.executorsCount == 4);
   assert(largeInitial->GetPoolByName("large-pool")->executorsCount == 4);
   assert(largeReloaded->GetPoolByName("large-pool")->executorsCount == 9);
+}
+
+namespace {
+template <class T>
+concept ExposesServiceConfig = requires(T& environment) { environment.getServiceConfigSnapshot(); };
+static_assert(!ExposesServiceConfig<servicelib::IServiceEnvironment>);
+static_assert(ExposesServiceConfig<servicelib::IRuntimeEnvironment>);
 }

@@ -78,7 +78,7 @@ class TestConfig final : public servicelib::config::IConfig {
   servicelib::config::PoolConfig pool_;
 };
 
-class TestEnvironment final : public servicelib::IServiceEnvironment {
+class TestEnvironment final : public servicelib::IRuntimeEnvironment {
  public:
   explicit TestEnvironment(int executorsCount = 1)
       : config_(std::make_shared<TestConfig>(executorsCount)),
@@ -87,13 +87,15 @@ class TestEnvironment final : public servicelib::IServiceEnvironment {
     configHistory_.push_back(config_);
     serviceConfig_.name = kServiceName;
   }
+  servicelib::pool::ITaskPool* getTaskPool(const std::string&) override { return nullptr; }
+  servicelib::pool::IPriorityTaskPool* getPriorityTaskPool(const std::string&) override { return nullptr; }
   std::shared_ptr<const servicelib::config::RuntimeConfig>
   getRuntimeConfigSnapshot() const override {
     std::lock_guard lock(configMutex_);
     return runtimeConfig_;
   }
   std::shared_ptr<const servicelib::config::ServiceConfig>
-  getServiceConfigSnapshot() const override {
+  getServiceConfigSnapshot() const {
     return std::make_shared<const servicelib::config::ServiceConfig>(
         serviceConfig_);
   }

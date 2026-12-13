@@ -14,7 +14,7 @@ namespace servicelib::dataquery {
 class EndpointMetrics final {
  public:
   using Clock = std::chrono::steady_clock;
-  EndpointMetrics(IServiceEnvironment& environment, int endpointId) {
+  EndpointMetrics(IRuntimeEnvironment& environment, int endpointId) {
     auto& metrics = environment.getMetrics();
     if (!metrics.enabled()) return;
     const auto config = environment.getRuntimeConfigSnapshot();
