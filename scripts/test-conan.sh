@@ -37,11 +37,15 @@ if [[ -n "${DEPENDENCY_PROXY_DIR:-}" ]]; then
     --add-host host.docker.internal:host-gateway
     -e "DEPENDENCY_CONAN_REMOTE_URL=$proxy_base/conan-proxy"
     -e "DEPENDENCY_CONAN_UPLOAD_URL=$proxy_base/conan-hosted"
-    -e "DEPENDENCY_CONAN_PUBLISH=1"
-    -e "DEPENDENCY_CONAN_CREDENTIAL_FILE=/run/secrets/dependency_conan_credential"
+    -e "DEPENDENCY_CONAN_PUBLISH=${DEPENDENCY_CONAN_PUBLISH:-0}"
     -e "DEPENDENCY_GITHUB_RAW_URL=$proxy_base/github-raw"
-    -v "${DEPENDENCY_CONAN_CREDENTIAL_FILE}:/run/secrets/dependency_conan_credential:ro"
   )
+  if [[ "${DEPENDENCY_CONAN_PUBLISH:-0}" == "1" ]]; then
+    docker_run_args+=(
+      -e "DEPENDENCY_CONAN_CREDENTIAL_FILE=/run/secrets/dependency_conan_credential"
+      -v "${DEPENDENCY_CONAN_CREDENTIAL_FILE}:/run/secrets/dependency_conan_credential:ro"
+    )
+  fi
 else
   docker_build_args+=(
     --build-arg "PIP_INDEX_URL=${PIP_INDEX_URL:-https://pypi.org/simple}"

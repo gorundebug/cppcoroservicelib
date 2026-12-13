@@ -184,6 +184,7 @@ class TelemetryService final
   explicit TelemetryService(servicelib::testmetrics::TestMetrics& metrics)
       : metrics_(metrics) {}
   servicelib::metrics::Metrics& getMetrics() override { return metrics_; }
+  void prepareMakers() { initializeServiceIdentity(); }
 
  private:
   servicelib::testmetrics::TestMetrics& metrics_;
@@ -451,6 +452,27 @@ void preparesConfiguredPoolsBeforeGraphConstruction() {
   {
     Service service;
     Require(service.getPriorityTaskPool("Default Pool") != nullptr);
+  }
+  servicelib::config::RuntimeConfigRegistry::Publish({});
+}
+
+void listenerIdentityExistsBeforeGraphStart() {
+  ServiceInfoConfig config;
+  auto snapshot = std::make_shared<const servicelib::config::RuntimeConfig>(config);
+  servicelib::config::RuntimeConfigRegistry::Publish(snapshot);
+  servicelib::testmetrics::TestMetrics metrics;
+  {
+    TelemetryService service(metrics);
+    service.prepareMakers();
+    auto& node = service.configListenerEnvironment("stream", 87, "Soft Deadline");
+    Require(node.getServiceName() == "Metrics Service");
+    node.registerConfigListener({
+        [](auto) -> std::optional<std::string> { return std::nullopt; },
+        [](auto) {}});
+    Require(metrics.gauge("service.config_listener_applied_generation",
+        {{"service", "Metrics Service"}, {"node_kind", "stream"},
+         {"node", "Soft Deadline"}, {"node_id", "87"}, {"listener", "0"}})
+        .value() == static_cast<std::int64_t>(snapshot->Generation()));
   }
   servicelib::config::RuntimeConfigRegistry::Publish({});
 }
@@ -743,6 +765,7 @@ int main() {
   deadlineDiagnosesButDoesNotReleaseLiveResource();
   connectorTimeoutMatchesTelemetry();
   preparesConfiguredPoolsBeforeGraphConstruction();
+  listenerIdentityExistsBeforeGraphStart();
   exposesCanonicalServiceInfoMetric();
   runtimeConfigSnapshotOwnsConcreteConfigAcrossReload();
   stopWaitsForAcceptedInputInvocation();

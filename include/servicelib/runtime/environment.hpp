@@ -287,6 +287,16 @@ class StreamExecutionEnvironment : public NotCopyableOrMovable,
     if (instance_ == this) instance_ = nullptr;
   }
 
+  // Generated startup calls this before user hooks and concurrent makers.
+  // Keep the cached identity stable once listeners have registered metrics.
+  void initializeServiceIdentity() {
+    if (serviceName_.empty()) {
+      if (const auto service = getServiceConfigSnapshot()) {
+        serviceName_ = service->name;
+      }
+    }
+  }
+
   void startExecutionRuntime() {
     if (activeRuntime_) {
       throw std::logic_error("stream execution runtime is already started");
@@ -300,9 +310,7 @@ class StreamExecutionEnvironment : public NotCopyableOrMovable,
       }
       parallelAccepting_ = true;
     }
-    if (const auto service = getServiceConfigSnapshot()) {
-      serviceName_ = service->name;
-    }
+    initializeServiceIdentity();
     auto& runtime = getExecutionRuntime<>();
     try {
       runtime.runtimeInit();
