@@ -66,6 +66,7 @@ class Stream : public StreamBase, public virtual StreamConsumer<_Tp> {
 #include <servicelib/operators/keyby.inl>
 #include <servicelib/operators/link.inl>
 #include <servicelib/operators/map.inl>
+#include <servicelib/operators/convert.inl>
 #include <servicelib/operators/merge.inl>
 #include <servicelib/operators/multijoin.inl>
 #include <servicelib/operators/process.inl>
@@ -350,6 +351,12 @@ class Stream : public StreamBase, public virtual StreamConsumer<_Tp> {
         cfg, this->serde_, this->env_, std::move(f)));
   }
 
+  template <typename R>
+  auto convert(const servicelib::config::ConvertStreamConfig& cfg, const StreamType<R>&)
+      -> Stream<R, StreamConsumer<R>, _Context>& {
+    return setConsumer(ConvertImpl<R, StreamConsumer<R>>::make(cfg, this->serde_, this->env_));
+  }
+
   // Go: MakeFlatMapIterableStream
   template <typename T = _Tp>
   auto flatMapIterate(const servicelib::config::FlatMapIterableStreamConfig& cfg)
@@ -443,7 +450,7 @@ class Stream : public StreamBase, public virtual StreamConsumer<_Tp> {
                       std::pair<std::vector<typename detail::key_value_args<
                                     T>::value_type>,
                                 std::vector<_Vp>>&,
-                      Collector<_Type, void>&&>,
+                      Collector<_Type, void>&&, std::exception_ptr>,
                   bool>,
           Join<KeyValueType<_Kp, _Vp>, _Type, _JoinType, _JoinStrategy>&> {
     using TJoinImpl = JoinImpl<KeyValueType<_Kp, _Vp>, _Type, _JoinFunction,
@@ -475,12 +482,12 @@ class Stream : public StreamBase, public virtual StreamConsumer<_Tp> {
                       std::tuple<std::vector<typename detail::key_value_args<
                                      T>::value_type>,
                                  std::vector<ValueType>...>&,
-                      Collector<_Type, void>&&>,
+                      Collector<_Type, void>&&, std::exception_ptr>,
                   bool>,
               std::conjunction<detail::can_join<
                   KeyValueType<typename detail::key_value_args<T>::key_type,
                                ValueType>,
-                  T, _Ctx, JoinStrategyEnum::InMemory>...>>,
+                  T, _Ctx, _JoinStrategy>...>>,
           MultiJoin<std::tuple<std::vector<typename detail::key_value_args<
                                    T>::value_type>,
                                std::vector<ValueType>...>,

@@ -3,6 +3,8 @@
 #include <thread>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
 #include <stop_token>
 #include <string>
 #include <utility>
@@ -15,6 +17,7 @@
 #include <servicelib/runtime/detail/sync.hpp>
 #include <servicelib/runtime/environment/environment.hpp>
 #include <servicelib/runtime/store/hashmap.hpp>
+#include <servicelib/runtime/serde/serdeimpl.hpp>
 #include <servicelib/runtime/store/rotatingmap.hpp>
 #include <servicelib/runtime/testlog/testlog.hpp>
 #include <servicelib/runtime/testmetrics/testmetrics.hpp>
@@ -119,8 +122,16 @@ servicelib::metrics::Labels JoinLabels() {
 }
 
 servicelib::store::JoinStorageConfig JoinConfig(
-    std::chrono::steady_clock::duration ttl = {}, bool renew_ttl = false) {
+    std::chrono::steady_clock::duration ttl = std::chrono::hours(1), bool renew_ttl = false) {
   return {.name = kJoinStoreName, .ttl = ttl, .renewTtl = renew_ttl};
+}
+
+bool WaitForEmptyStorage(const servicelib::store::HashMapJoinStorage<std::string>& storage) {
+  const auto deadline = std::chrono::steady_clock::now() + test_async::kMaxTestWaitTime;
+  while (storage.size() != 0 && std::chrono::steady_clock::now() < deadline) {
+    test_async::SleepFor(1ms);
+  }
+  return storage.size() == 0;
 }
 
 TEST(SingleUseEvent, SendBeforeWaitAndTimeoutAreStable) {
@@ -269,13 +280,20 @@ TEST(RotatingMap, SupportsMoveOnlyValuesAndConcurrentRotation) {
   EXPECT_EQ(**map.pop("retained"), 77);
 }
 
+TEST(HashMapJoinStorage, RejectsNonPositiveTtlAtInitialization) {
+  TestEnvironment environment;
+  using Storage = servicelib::store::HashMapJoinStorage<std::string>;
+  EXPECT_THROW(Storage(environment, JoinConfig(0ms)), std::invalid_argument);
+  EXPECT_THROW(Storage(environment, JoinConfig(-1ms)), std::invalid_argument);
+}
+
 TEST(HashMapJoinStorage, LifecycleAggregationAndMetrics) {
   TestEnvironment environment;
   servicelib::store::HashMapJoinStorage<std::string> storage{environment,
                                                              JoinConfig()};
 
   EXPECT_THROW(runStore(storage.joinValue(servicelib::Context{}, "key", 0, 1,
-                                 [](auto&) -> boost::asio::awaitable<bool> { co_return false; })),
+                                 [](auto&, std::exception_ptr) -> boost::asio::awaitable<bool> { co_return false; })),
                servicelib::store::StoreNotStartedError);
   storage.start(servicelib::Context{});
   StopStorageOnExit stop_guard{storage};
@@ -283,7 +301,7 @@ TEST(HashMapJoinStorage, LifecycleAggregationAndMetrics) {
                servicelib::store::StoreAlreadyStartedError);
 
   std::atomic<int> callbacks{0};
-  const auto callback = [&](servicelib::store::JoinValues& values) -> boost::asio::awaitable<bool> {
+  const auto callback = [&](servicelib::store::JoinValues& values, std::exception_ptr) -> boost::asio::awaitable<bool> {
     callbacks.fetch_add(1, std::memory_order_relaxed);
     if (values.size() < 2 || values[0].empty() || values[1].empty()) {
       co_return false;
@@ -320,7 +338,7 @@ TEST(HashMapJoinStorage, ConcurrentSameKeySerializesCallbacks) {
   constexpr std::size_t kTasks = 64;
   std::atomic<std::size_t> callbacks{0};
   std::atomic<std::size_t> largest_batch{0};
-  const auto callback = [&](servicelib::store::JoinValues& values) -> boost::asio::awaitable<bool> {
+  const auto callback = [&](servicelib::store::JoinValues& values, std::exception_ptr) -> boost::asio::awaitable<bool> {
     callbacks.fetch_add(1, std::memory_order_relaxed);
     const std::size_t size = values[0].size();
     std::size_t observed = largest_batch.load(std::memory_order_relaxed);
@@ -363,7 +381,7 @@ TEST(HashMapJoinStorage, StopDrainsAdmittedCallbackBeforeReturning) {
   auto join_task = test_async::Async("join-store-admitted", [&] {
     runStore(storage.joinValue(
         servicelib::Context{}, "key", 0, 1,
-        [&](servicelib::store::JoinValues&) -> boost::asio::awaitable<bool> {
+        [&](servicelib::store::JoinValues&, std::exception_ptr) -> boost::asio::awaitable<bool> {
           callback_started.Send();
           co_await release_callback.AsyncWait();
           co_return false;
@@ -384,7 +402,7 @@ TEST(HashMapJoinStorage, StopDrainsAdmittedCallbackBeforeReturning) {
   EXPECT_TRUE(stop_returned.load(std::memory_order_acquire));
   EXPECT_EQ(storage.size(), 0U);
   EXPECT_THROW(runStore(storage.joinValue(servicelib::Context{}, "after-stop", 0, 2,
-                                 [](auto&) -> boost::asio::awaitable<bool> { co_return false; })),
+                                 [](auto&, std::exception_ptr) -> boost::asio::awaitable<bool> { co_return false; })),
                servicelib::store::StoreStoppedError);
 }
 
@@ -397,7 +415,7 @@ TEST(HashMapJoinStorage, TtlExpiryRemovesItemExactlyOnce) {
 
   std::atomic<int> callbacks{0};
   test_async::Event expired;
-  const auto callback = [&](servicelib::store::JoinValues&) -> boost::asio::awaitable<bool> {
+  const auto callback = [&](servicelib::store::JoinValues&, std::exception_ptr) -> boost::asio::awaitable<bool> {
     if (callbacks.fetch_add(1, std::memory_order_acq_rel) == 1) {
       expired.Send();
     }
@@ -406,7 +424,7 @@ TEST(HashMapJoinStorage, TtlExpiryRemovesItemExactlyOnce) {
 
   runStore(storage.joinValue(servicelib::Context{}, "key", 0, 1, callback));
   ASSERT_TRUE(expired.WaitForEventFor(test_async::kMaxTestWaitTime));
-  test_async::SleepFor(30ms);
+  ASSERT_TRUE(WaitForEmptyStorage(storage));
 
   EXPECT_EQ(callbacks.load(std::memory_order_relaxed), 2);
   EXPECT_EQ(storage.size(), 0);
@@ -429,7 +447,7 @@ TEST(HashMapJoinStorage, ContextDeadlineOverridesConfiguredTtl) {
 
   std::atomic<int> callbacks{0};
   test_async::Event expired;
-  const auto callback = [&](servicelib::store::JoinValues&) -> boost::asio::awaitable<bool> {
+  const auto callback = [&](servicelib::store::JoinValues&, std::exception_ptr) -> boost::asio::awaitable<bool> {
     if (callbacks.fetch_add(1, std::memory_order_acq_rel) == 1) {
       expired.Send();
     }
@@ -441,6 +459,7 @@ TEST(HashMapJoinStorage, ContextDeadlineOverridesConfiguredTtl) {
                     "key", 0, 1, callback));
 
   ASSERT_TRUE(expired.WaitForEventFor(test_async::kMaxTestWaitTime));
+  ASSERT_TRUE(WaitForEmptyStorage(storage));
   EXPECT_EQ(callbacks.load(std::memory_order_relaxed), 2);
   EXPECT_EQ(storage.size(), 0);
 }
@@ -455,7 +474,7 @@ TEST(HashMapJoinStorage, ExpiredContextIsEvaluatedImmediatelyLikeGo) {
   std::atomic<int> callbacks{0};
   runStore(storage.joinValue(
       servicelib::Context{}.withDeadline(std::chrono::steady_clock::now() - 1s),
-      "key", 0, 1, [&](servicelib::store::JoinValues&) -> boost::asio::awaitable<bool> {
+      "key", 0, 1, [&](servicelib::store::JoinValues&, std::exception_ptr) -> boost::asio::awaitable<bool> {
         callbacks.fetch_add(1, std::memory_order_relaxed);
         co_return true;
       }));
@@ -473,7 +492,7 @@ TEST(HashMapJoinStorage, ExplicitCancellationExpiresItem) {
 
   std::atomic<int> callbacks{0};
   test_async::Event expired;
-  const auto callback = [&](servicelib::store::JoinValues&) -> boost::asio::awaitable<bool> {
+  const auto callback = [&](servicelib::store::JoinValues&, std::exception_ptr) -> boost::asio::awaitable<bool> {
     if (callbacks.fetch_add(1, std::memory_order_acq_rel) == 1) {
       expired.Send();
     }
@@ -486,6 +505,7 @@ TEST(HashMapJoinStorage, ExplicitCancellationExpiresItem) {
   source.request_stop();
 
   ASSERT_TRUE(expired.WaitForEventFor(test_async::kMaxTestWaitTime));
+  ASSERT_TRUE(WaitForEmptyStorage(storage));
   EXPECT_EQ(callbacks.load(std::memory_order_relaxed), 2);
   EXPECT_EQ(storage.size(), 0);
   EXPECT_EQ(environment.metrics()
@@ -503,7 +523,7 @@ TEST(HashMapJoinStorage, RenewTtlInvalidatesOldTimer) {
 
   std::atomic<int> callbacks{0};
   test_async::Event expired;
-  const auto callback = [&](servicelib::store::JoinValues&) -> boost::asio::awaitable<bool> {
+  const auto callback = [&](servicelib::store::JoinValues&, std::exception_ptr) -> boost::asio::awaitable<bool> {
     if (callbacks.fetch_add(1, std::memory_order_acq_rel) == 2) {
       expired.Send();
     }
@@ -519,6 +539,7 @@ TEST(HashMapJoinStorage, RenewTtlInvalidatesOldTimer) {
   EXPECT_EQ(storage.size(), 1);
 
   ASSERT_TRUE(expired.WaitForEventFor(test_async::kMaxTestWaitTime));
+  ASSERT_TRUE(WaitForEmptyStorage(storage));
   EXPECT_EQ(callbacks.load(std::memory_order_relaxed), 3);
   EXPECT_EQ(storage.size(), 0);
   EXPECT_EQ(environment.metrics()
@@ -526,5 +547,67 @@ TEST(HashMapJoinStorage, RenewTtlInvalidatesOldTimer) {
                 .count(),
             1);
 }
+
+
+#if defined(SERVICELIB_JOIN_ROCKSDB) || defined(SERVICELIB_JOIN_AEROSPIKE)
+void exerciseNativeJoin(servicelib::api::JoinStorageType kind) {
+  TestEnvironment environment;
+  auto config = JoinConfig(30s);
+  const auto root = std::filesystem::temp_directory_path() / servicelib::store::newJoinPayloadId();
+  servicelib::config::JoinStorageGroup group;
+  if (kind == servicelib::api::JoinStorageType::kRocksDB) {
+    group.rocksdb = servicelib::config::RocksDBJoinStorageConfig{root.string()};
+  } else {
+    group.aerospike = servicelib::config::AerospikeJoinStorageConfig{
+        std::getenv("JOIN_TEST_AEROSPIKE"), "test", "service_architect_join", "", "", 2000};
+  }
+  auto codec = std::make_shared<servicelib::serde::StringSerde>();
+  config.serializers = {codec, codec, codec};
+
+  using Storage = servicelib::store::KeyedJoinStorage<std::string>;
+  std::vector<std::vector<std::string>> observed;
+  const auto callback = [&](servicelib::store::JoinValues& values, std::exception_ptr error) -> boost::asio::awaitable<bool> {
+    if (error) std::rethrow_exception(error);
+    observed.clear();
+    for (const auto& group : values) {
+      std::vector<std::string> decoded;
+      for (const auto& value : group) decoded.push_back(std::any_cast<std::string>(value));
+      observed.push_back(std::move(decoded));
+    }
+    co_return observed.size() == 3 && !observed[0].empty() && !observed[1].empty() && !observed[2].empty();
+  };
+  {
+    Storage storage{environment, config, group};
+    storage.start(servicelib::Context{});
+    StopStorageOnExit cleanup{storage};
+    runStore(storage.joinValue(servicelib::Context{}, "order", 0, std::string("first"), callback));
+    runStore(storage.joinValue(servicelib::Context{}, "order", 2, std::string("third"), callback));
+    EXPECT_EQ(observed, (std::vector<std::vector<std::string>>{{"first"}, {}, {"third"}}));
+    runStore(storage.joinValue(servicelib::Context{}, "order", 1, std::string("second"), callback));
+    EXPECT_EQ(observed, (std::vector<std::vector<std::string>>{{"first"}, {"second"}, {"third"}}));
+    runStore(storage.joinValue(servicelib::Context{}, "restart", 0, std::string("old"), callback));
+  }
+  {
+    Storage storage{environment, config, group};
+    storage.start(servicelib::Context{});
+    StopStorageOnExit cleanup{storage};
+    runStore(storage.joinValue(servicelib::Context{}, "restart", 1, std::string("new"), callback));
+    EXPECT_EQ(observed, (std::vector<std::vector<std::string>>{{}, {"new"}}));
+  }
+  std::filesystem::remove(root);
+}
+#endif
+
+#ifdef SERVICELIB_JOIN_ROCKSDB
+TEST(NativeJoinStorage, RocksDB) {
+  exerciseNativeJoin(servicelib::api::JoinStorageType::kRocksDB);
+}
+#endif
+#ifdef SERVICELIB_JOIN_AEROSPIKE
+TEST(NativeJoinStorage, Aerospike) {
+  if (!std::getenv("JOIN_TEST_AEROSPIKE")) GTEST_SKIP() << "Set JOIN_TEST_AEROSPIKE";
+  exerciseNativeJoin(servicelib::api::JoinStorageType::kAerospike);
+}
+#endif
 
 }  // namespace

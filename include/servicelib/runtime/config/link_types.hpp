@@ -18,7 +18,6 @@
 namespace servicelib::config {
 
 struct FunctionCallSemanticsConfig {
-  bool async{};
 
   servicelib::api::CallSemantics GetType() const noexcept {
     return servicelib::api::CallSemantics::kFunctionCall;
@@ -71,12 +70,14 @@ struct CallSemanticsGroup {
 struct LinkConfig {
   int from{};
   int to{};
+  int order{};
   std::optional<CallSemanticsGroup> callSemantics;
   PropertiesReader properties;
 
   const PropertiesReader& Properties() const { return properties; }
 
   void Validate() const {
+    if (order < 0) throw std::invalid_argument("Split link order cannot be negative");
     if (!callSemantics.has_value()) return;
     try {
       callSemantics->Validate();
@@ -90,11 +91,11 @@ struct LinkConfig {
 
 inline CallSemanticsGroup MakeCallSemanticsGroup(
     servicelib::api::CallSemantics type, std::string poolName = {},
-    int priority = 0, bool async = false) {
+    int priority = 0) {
   CallSemanticsGroup result;
   switch (type) {
     case servicelib::api::CallSemantics::kFunctionCall:
-      result.functionCall = FunctionCallSemanticsConfig{async};
+      result.functionCall = FunctionCallSemanticsConfig{};
       break;
     case servicelib::api::CallSemantics::kTaskPool:
       result.taskPool = TaskPoolCallSemanticsConfig{std::move(poolName)};
@@ -121,9 +122,9 @@ inline CallSemanticsGroup MakeCallSemanticsGroup(
 // permissive so the "0 or >1 present" error message can name the
 // offending link, not just "a callSemantics object").
 inline FunctionCallSemanticsConfig Parse(
-    const YamlValue& value,
+    const YamlValue&,
     TypeTag<FunctionCallSemanticsConfig>) {
-  return FunctionCallSemanticsConfig{value["async"].As<bool>(false)};
+  return FunctionCallSemanticsConfig{};
 }
 
 inline TaskPoolCallSemanticsConfig Parse(
@@ -180,6 +181,7 @@ inline LinkConfig Parse(const YamlValue& value,
   LinkConfig result;
   result.from = value["from"].As<int>(0);
   result.to = value["to"].As<int>(0);
+  result.order = value["order"].As<int>(0);
   if (const auto v = value["callSemantics"]; !v.IsMissing()) {
     if (v.IsString()) {
       const auto type = v.As<servicelib::api::CallSemantics>();
@@ -187,8 +189,7 @@ inline LinkConfig Parse(const YamlValue& value,
           type != servicelib::api::CallSemantics::kInherited) {
         result.callSemantics =
             MakeCallSemanticsGroup(type, value["poolName"].As<std::string>(""),
-                                   value["priority"].As<int>(0),
-                                   value["async"].As<bool>(false));
+                                   value["priority"].As<int>(0));
       }
     } else {
       result.callSemantics = v.As<CallSemanticsGroup>();
@@ -196,7 +197,7 @@ inline LinkConfig Parse(const YamlValue& value,
   }
   detail::ParseRemainingProperties(
       value,
-      {"from", "to", "callSemantics", "poolName", "priority", "async"},
+      {"from", "to", "callSemantics", "poolName", "priority", "order"},
       result.properties);
   return result;
 }

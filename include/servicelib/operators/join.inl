@@ -5,68 +5,6 @@ template <typename _TTp, typename _JTp, JoinTypeEnum _JoinType,
           JoinStrategyEnum _JoinStrategy, typename _CCp>
 class JoinBuilder;
 
-template <JoinTypeEnum _JoinType, typename _TLeft, typename _TRight>
-class InMemoryJoinContainer final : public NotCopyableOrMovable {
-  template <typename _TKeyValue>
-  using container_type = std::unordered_map<
-      typename detail::memory_storage_key_type_helper<
-          typename detail::key_value_args<_TKeyValue>::key_type,
-          _Context>::ktype,
-      typename detail::memory_storage_value_type_helper<
-          typename detail::key_value_args<_TKeyValue>::value_type,
-          _Context>::vtype,
-      typename detail::memory_storage_key_type_helper<
-          typename detail::key_value_args<_TKeyValue>::key_type,
-          _Context>::hash_type,
-      typename detail::memory_storage_key_type_helper<
-          typename detail::key_value_args<_TKeyValue>::key_type,
-          _Context>::equal_to_type>;
-
-  using TLeftMap = container_type<_TLeft>;
-  using TRightMap = container_type<_TRight>;
-
-  class InMemoryJoinEngine {
-    std::chrono::microseconds _ttl;
-
-   public:
-    explicit InMemoryJoinEngine(std::chrono::microseconds ttl) : _ttl(ttl) {
-      if (_ttl.count() == 0) {
-      }
-    }
-  };
-
-  Lazy<std::function<std::unique_ptr<InMemoryJoinEngine>()>> engine_;
-
- public:
-  InMemoryJoinContainer()
-      : engine_([]() {
-          return std::make_unique<InMemoryJoinEngine>(
-              std::chrono::microseconds(0));
-        }) {}
-};
-
-template <JoinTypeEnum _JoinType, typename _TLeft, typename _TRight>
-class RocksDbJoinContainer final : public NotCopyableOrMovable {
- public:
-  RocksDbJoinContainer() {}
-};
-
-template <JoinTypeEnum _JoinType, typename _TLeft, typename _TRight,
-          JoinStrategyEnum _JoinStrategy>
-struct JoinContainerFactory;
-
-template <JoinTypeEnum _JoinType, typename _TLeft, typename _TRight>
-struct JoinContainerFactory<_JoinType, _TLeft, _TRight,
-                            JoinStrategyEnum::InMemory> {
-  using type = InMemoryJoinContainer<_JoinType, _TLeft, _TRight>;
-};
-
-template <JoinTypeEnum _JoinType, typename _TLeft, typename _TRight>
-struct JoinContainerFactory<_JoinType, _TLeft, _TRight,
-                            JoinStrategyEnum::RocksDB> {
-  using type = RocksDbJoinContainer<_JoinType, _TLeft, _TRight>;
-};
-
 template <typename _TTp, typename _JTp, JoinTypeEnum _JoinType,
           JoinStrategyEnum _JoinStrategy, typename _CCp = StreamConsumer<_JTp>>
 class Join : public TransformStream<_JTp, _CCp> {
@@ -289,10 +227,14 @@ class JoinImpl final : public Join<_TTp, _JTp, _JoinType, _JoinStrategy, _CCp>,
   void initializeStorage(const servicelib::config::JoinStreamConfig& cfg,
                          IRuntimeEnvironment* env) {
     if (!env) throw std::invalid_argument("join runtime environment is null");
-    auto storage = store::makeJoinStorage<Key>(
-        cfg.joinStorage, *env, store::makeJoinStorageConfig(cfg));
-    joinStorage_ = std::shared_ptr<store::IJoinStorage<Key>>(std::move(storage));
+    auto storageConfig = store::makeJoinStorageConfig(cfg);
+    if (cfg.joinStorage.GetType() != api::JoinStorageType::kHashMap) {
+      storageConfig.serializers = {serde::detail::resolve_or_stub<LeftValue>({}),
+                                   serde::detail::resolve_or_stub<RightValue>({})};
+    }
     auto& app = _Context::getExecutionEnvironment().getApp();
+    auto storage = store::makeJoinStorage<Key>(cfg.joinStorage, *env, std::move(storageConfig));
+    joinStorage_ = std::shared_ptr<store::IJoinStorage<Key>>(std::move(storage));
     if constexpr (requires { app.registerStorage(joinStorage_); }) {
       app.registerStorage(joinStorage_);
     } else {
@@ -307,7 +249,7 @@ class JoinImpl final : public Join<_TTp, _JTp, _JoinType, _JoinStrategy, _CCp>,
     if (!joinStorage_) throw std::logic_error("join storage is not initialized");
     co_await joinStorage_->joinValue(
         context, key, index, value,
-        [this, context, key](store::JoinValues& values) mutable -> boost::asio::awaitable<bool> {
+        [this, context, key](store::JoinValues& values, std::exception_ptr error) mutable -> boost::asio::awaitable<bool> {
           const bool hasLeft = !values.empty() && !values[0].empty();
           const bool hasRight = values.size() > 1 && !values[1].empty();
           bool canCall = false;
@@ -320,7 +262,7 @@ class JoinImpl final : public Join<_TTp, _JTp, _JoinType, _JoinStrategy, _CCp>,
           } else if constexpr (_JoinType == JoinTypeEnum::Outer) {
             canCall = true;
           }
-          if (!canCall) co_return false;
+          if (!error && !canCall) co_return false;
 
           std::pair<std::vector<LeftValue>, std::vector<RightValue>> typed;
           if (!values.empty()) {
@@ -335,7 +277,7 @@ class JoinImpl final : public Join<_TTp, _JTp, _JoinType, _JoinStrategy, _CCp>,
           }
           auto mutableKey = key;
           co_return co_await f_(context, *this, mutableKey, typed,
-                    Collector<_JTp, JoinImpl>(*this));
+                    Collector<_JTp, JoinImpl>(*this), error);
         });
   }
 

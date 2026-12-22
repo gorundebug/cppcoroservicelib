@@ -1,6 +1,15 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
+if(@CPPCOROSERVICELIB_ENABLE_ROCKSDB@)
+  find_dependency(PkgConfig)
+  pkg_check_modules(JoinRocksDB REQUIRED IMPORTED_TARGET rocksdb)
+endif()
+if(@CPPCOROSERVICELIB_ENABLE_AEROSPIKE@)
+  list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
+  find_dependency(AerospikeNative)
+endif()
+
 if(@SERVICELIB_ENABLE_S3@)
   find_dependency(AWSSDK 1.11.915 EXACT CONFIG COMPONENTS s3)
 endif()

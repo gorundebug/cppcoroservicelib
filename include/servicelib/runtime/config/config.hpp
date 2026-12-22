@@ -15,6 +15,7 @@
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -176,6 +177,14 @@ class RuntimeConfig {
   std::uint64_t Generation() const noexcept { return generation_; }
   explicit RuntimeConfig(const IConfig& config) : config_(config) {
     for (const auto& stream : config_.GetStreams()) {
+      if (const auto* join = stream.As<JoinStreamConfig>()) {
+        if (join->ttl <= 0) throw std::invalid_argument("Join requires positive TTL: " + join->name);
+        join->joinStorage.Validate();
+      }
+      if (const auto* join = stream.As<MultiJoinStreamConfig>()) {
+        if (join->ttl <= 0) throw std::invalid_argument("MultiJoin requires positive TTL: " + join->name);
+        join->joinStorage.Validate();
+      }
       InsertUnique(streamsByName_, stream.GetName(), stream,
                    "duplicate stream name: " + stream.GetName());
       InsertUnique(streamsByID_, stream.GetID(), stream,
@@ -224,8 +233,16 @@ class RuntimeConfig {
       InsertUnique(typesByName_, type->name, type,
                    "duplicate type name: " + type->name);
     }
+    std::unordered_set<LinkID, LinkIDHash> orders;
     for (const auto* link : config_.GetLinks()) {
       link->Validate();
+      if (link->order > 0) {
+        const auto source = GetStreamConfigByID(link->from);
+        if (!source || source->GetType() != servicelib::api::TransformationType::kSplit ||
+            !orders.emplace(LinkID{link->from, link->order}).second) {
+          throw std::invalid_argument("order must be a unique positive integer on an outgoing Split link");
+        }
+      }
       InsertUnique(linksByID_, LinkID{link->from, link->to}, link,
                    "duplicate link from=" + std::to_string(link->from) +
                        " to=" + std::to_string(link->to));

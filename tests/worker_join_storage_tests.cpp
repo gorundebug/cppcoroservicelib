@@ -67,7 +67,7 @@ TEST_F(WorkerJoinStorage, SameKeyCanBeJoinedFromDifferentOwners) {
   const auto first = runtime.executor();
   const auto second = runtime.executor();
   for (int key = 0; key < 16; ++key) {
-    auto callback = [seen = observed, key](Values& values) -> asio::awaitable<bool> {
+    auto callback = [seen = observed, key](Values& values, std::exception_ptr) -> asio::awaitable<bool> {
       seen->calls.fetch_add(1);
       seen->owners.fetch_or(1u << Owner::Current()->index());
       co_await asio::post(asio::use_awaitable);
@@ -91,7 +91,7 @@ TEST_F(WorkerJoinStorage, SameKeyCanBeJoinedFromDifferentOwners) {
 
 TEST_F(WorkerJoinStorage, ExpiryRunsOnTheItemOwner) {
   Create(10ms);
-  auto callback = [seen = observed](Values& values) -> asio::awaitable<bool> {
+  auto callback = [seen = observed](Values& values, std::exception_ptr) -> asio::awaitable<bool> {
     const auto call = seen->calls.fetch_add(1) + 1;
     EXPECT_EQ(std::any_cast<int>(values.at(0).at(0)), 42);
     if (call == 1) seen->firstOwner.store(Owner::Current()->index());
@@ -112,7 +112,7 @@ TEST_F(WorkerJoinStorage, ExpiryRunsOnTheItemOwner) {
 
 TEST_F(WorkerJoinStorage, ForeignRenewalUsesLatestDeadlineAndOriginalOwner) {
   Create(1h, true);
-  auto callback = [seen = observed](Values& values) -> asio::awaitable<bool> {
+  auto callback = [seen = observed](Values& values, std::exception_ptr) -> asio::awaitable<bool> {
     const auto call = seen->calls.fetch_add(1) + 1;
     if (call == 1) seen->firstOwner.store(Owner::Current()->index());
     if (call == 3) {
@@ -140,7 +140,7 @@ TEST_F(WorkerJoinStorage, ForeignRenewalUsesLatestDeadlineAndOriginalOwner) {
 
 TEST_F(WorkerJoinStorage, StopWaitsForActiveJoinWithoutBlockingWorkers) {
   Create(5ms);
-  auto callback = [seen = observed](Values&) -> asio::awaitable<bool> {
+  auto callback = [seen = observed](Values&, std::exception_ptr) -> asio::awaitable<bool> {
     seen->calls.fetch_add(1);
     seen->entered.Send();
     co_await seen->release.AsyncWait();

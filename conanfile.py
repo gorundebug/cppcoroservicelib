@@ -34,6 +34,8 @@ class CppCoroServiceLibConan(ConanFile):
         "with_s3": [True, False],
         "with_postgresql": [True, False],
         "with_pulsar": [True, False],
+        "with_rocksdb": [True, False],
+        "with_aerospike": [True, False],
         "with_redisstreams": [True, False],
         "with_otel": [True, False],
         "with_cron": [True, False],
@@ -49,6 +51,8 @@ class CppCoroServiceLibConan(ConanFile):
         "with_s3": False,
         "with_postgresql": False,
         "with_pulsar": False,
+        "with_rocksdb": False,
+        "with_aerospike": False,
         "with_redisstreams": False,
         "with_otel": False,
         "with_cron": True,
@@ -187,6 +191,8 @@ class CppCoroServiceLibConan(ConanFile):
         )
         toolchain.cache_variables["CPPCOROSERVICELIB_ENABLE_NATS"] = bool(self.options.with_nats)
         toolchain.cache_variables["CPPCOROSERVICELIB_ENABLE_PULSAR"] = bool(self.options.with_pulsar)
+        toolchain.cache_variables["CPPCOROSERVICELIB_ENABLE_ROCKSDB"] = bool(self.options.with_rocksdb)
+        toolchain.cache_variables["CPPCOROSERVICELIB_ENABLE_AEROSPIKE"] = bool(self.options.with_aerospike)
         toolchain.cache_variables["CPPCOROSERVICELIB_ENABLE_REDISSTREAMS"] = bool(self.options.with_redisstreams)
         toolchain.cache_variables["SERVICELIB_ENABLE_S3"] = bool(self.options.with_s3)
         toolchain.cache_variables["SERVICELIB_ENABLE_POSTGRESQL"] = bool(self.options.with_postgresql)

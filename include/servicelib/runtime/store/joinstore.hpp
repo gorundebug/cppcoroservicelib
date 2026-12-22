@@ -14,6 +14,9 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <exception>
+#include <memory>
+#include <servicelib/runtime/serde/serde.hpp>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,7 +36,7 @@ using JoinValues = std::vector<std::vector<std::any>>;
 //    retains its asynchronous per-key lock until the callback completes;
 //  * callbacks supplied for the same key must be semantically equivalent; the
 //    first callback is retained for TTL expiry, matching the Go implementation.
-using JoinValueFunction = std::function<boost::asio::awaitable<bool>(JoinValues&)>;
+using JoinValueFunction = std::function<boost::asio::awaitable<bool>(JoinValues&, std::exception_ptr)>;
 
 struct JoinStorageConfig {
   using Duration = std::chrono::steady_clock::duration;
@@ -41,6 +44,7 @@ struct JoinStorageConfig {
   std::string name;
   Duration ttl{};
   bool renewTtl = false;
+  std::vector<std::shared_ptr<const serde::Serializer>> serializers{};
 };
 
 inline JoinStorageConfig makeJoinStorageConfig(

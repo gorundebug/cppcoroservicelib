@@ -20,6 +20,8 @@
 
 #include <servicelib/api/serviceapi.hpp>
 #include <servicelib/runtime/detail/asio_dispatch.hpp>
+#include <servicelib/runtime/detail/blocking.hpp>
+#include <servicelib/runtime/store/joinpayload.hpp>
 #include <servicelib/runtime/detail/mutex.hpp>
 #include <servicelib/runtime/detail/strand_owned.hpp>
 #include <servicelib/runtime/detail/worker_io_context.hpp>
@@ -31,15 +33,18 @@ namespace servicelib::store {
 
 template <typename K, typename Hash = std::hash<K>,
           typename Equal = std::equal_to<K>>
-class HashMapJoinStorage final : public IJoinStorage<K> {
+class KeyedJoinStorage final : public IJoinStorage<K> {
  public:
   using Duration = JoinStorageConfig::Duration;
 
-  HashMapJoinStorage(IServiceEnvironment& env, JoinStorageConfig config)
+  KeyedJoinStorage(IServiceEnvironment& env, JoinStorageConfig config,
+                   const servicelib::config::JoinStorageGroup& group = {.hashMap = servicelib::config::HashMapJoinStorageConfig{}})
       : state_(detail::MakeStrandOwned<State>(
             detail::ParallelExecutorRegistry::Get(), std::move(config),
-            env.getMetrics(), env.getServiceName())) {}
-  ~HashMapJoinStorage() override {
+            env, group)) {
+    if (state_->config.ttl <= Duration::zero()) throw std::invalid_argument("Join requires positive TTL");
+  }
+  ~KeyedJoinStorage() override {
     std::lock_guard lock(state_->mutex);
     if (state_->running) std::terminate();
   }
@@ -48,6 +53,7 @@ class HashMapJoinStorage final : public IJoinStorage<K> {
     std::lock_guard lock(state_->mutex);
     if (state_->running) throw StoreAlreadyStartedError();
     if (state_->stopped) throw StoreStoppedError();
+    if (state_->payload) state_->payload->start();
     state_->running = true;
     if (state_->config.ttl > Duration::zero()) {
       const auto first = Clock::now() + state_->config.ttl;
@@ -90,6 +96,10 @@ class HashMapJoinStorage final : public IJoinStorage<K> {
       ++item->generation;
       co_await boost::asio::co_spawn(item->strand, StopExpiry(item), boost::asio::use_awaitable);
     }
+    if (state_->payload) {
+      try { co_await detail::RunBlocking([payload = state_->payload] { payload->stop(); }); }
+      catch (...) { state_->env.getLogger().error("join storage stop failed", {log::Field::Err(joinExceptionText(std::current_exception()))}); }
+    }
   }
 
   [[nodiscard]] boost::asio::awaitable<void> joinValue(Context context, K key, std::size_t index, std::any value,
@@ -97,6 +107,13 @@ class HashMapJoinStorage final : public IJoinStorage<K> {
     if (!callback) throw std::invalid_argument("join callback is required");
     auto operation = co_await state_->operations.lock_shared();
     const auto effectiveDeadline = EffectiveDeadline(context);
+    if (!effectiveDeadline || *effectiveDeadline <= Clock::now()) {
+      JoinValues empty;
+      const auto error = std::make_exception_ptr(std::runtime_error("Join requires a live context deadline or positive TTL"));
+      ReportError(*state_, error);
+      static_cast<void>(co_await callback(empty, error));
+      co_return;
+    }
 
     for (;;) {
       auto [item, created] = FindOrCreate(key, index, callback);
@@ -106,7 +123,7 @@ class HashMapJoinStorage final : public IJoinStorage<K> {
         item->processed = true;
         const auto expiry = item->callback;
         itemLock.reset();
-        static_cast<void>(co_await expiry(item->values));
+        co_await DeliverExpiry(state_, item, expiry);
         RemoveIfSame(key, item, true);
         continue;
       }
@@ -120,10 +137,27 @@ class HashMapJoinStorage final : public IJoinStorage<K> {
         MoveToCurrent(key, item);
       }
 
-      if (item->values.size() <= index) item->values.resize(index + 1);
-      item->values[index].push_back(std::move(value));
-      item->processed = co_await callback(item->values);
+      JoinValues externalValues;
+      auto& values = state_->payload ? externalValues : item->values;
+      std::exception_ptr error;
+      try {
+        if (state_->payload) values = co_await ReadValues(state_, item);
+        if (values.size() <= index) values.resize(index + 1);
+        values[index].push_back(std::move(value));
+        if (state_->payload) co_await WriteValues(state_, item, values);
+      } catch (...) { error = std::current_exception(); }
+      if (error) item->processed = true;
+      else item->processed = co_await callback(values, {});
       if (item->processed) {
+        if (state_->payload) {
+          try { co_await DeleteValues(state_, item); }
+          catch (...) { if (!error) error = std::current_exception(); else ReportError(*state_, std::current_exception()); }
+        }
+        if (error) {
+          ReportError(*state_, error);
+          JoinValues empty;
+          static_cast<void>(co_await callback(empty, error));
+        }
         ++item->generation;
         CancelExpiry(item);
         itemLock.reset();
@@ -140,8 +174,8 @@ class HashMapJoinStorage final : public IJoinStorage<K> {
 
 
  private:
-  HashMapJoinStorage(const HashMapJoinStorage&) = delete;
-  HashMapJoinStorage& operator=(const HashMapJoinStorage&) = delete;
+  KeyedJoinStorage(const KeyedJoinStorage&) = delete;
+  KeyedJoinStorage& operator=(const KeyedJoinStorage&) = delete;
 
   using Clock = std::chrono::steady_clock;
   using Cancellation = std::stop_callback<std::function<void()>>;
@@ -152,6 +186,8 @@ class HashMapJoinStorage final : public IJoinStorage<K> {
         : strand(boost::asio::make_strand(std::move(executor))) {}
     detail::Mutex mutex;
     JoinValues values;
+    std::string payloadId;
+    bool payloadSaved{};
     JoinValueFunction callback;
     boost::asio::strand<boost::asio::any_io_executor> strand;
     std::optional<boost::asio::steady_timer> timer;
@@ -162,22 +198,25 @@ class HashMapJoinStorage final : public IJoinStorage<K> {
   };
   struct State final {
     State(boost::asio::any_io_executor executor, JoinStorageConfig value,
-          metrics::Metrics& metrics, std::string service)
+          IServiceEnvironment& environment, const servicelib::config::JoinStorageGroup& group)
         : executor(std::move(executor)),
           strand(boost::asio::make_strand(this->executor)),
-          config(std::move(value)),
-          metricsEnabled(metrics.enabled()) {
-      auto scope = metrics.scope(
-          "hashmap_join_storage",
-          {{"service", std::move(service)}, {"name", config.name}});
+          config(std::move(value)), env(environment),
+          payload(makeJoinPayload(group, env.getServiceName(), config)),
+          metricsEnabled(env.getMetrics().enabled()) {
+      auto scope = env.getMetrics().scope(joinStorageScope(group.GetType()),
+          {{"service", env.getServiceName()}, {"name", config.name}});
       count = scope->gauge("count", "Elements count stored in a join storage");
       evictionsTotal = scope->counter(
           "evictions_total",
           "Total number of items evicted from join storage by TTL");
+      errorsTotal = scope->counter("errors_total", "Join storage operation failures");
     }
     boost::asio::any_io_executor executor;
     boost::asio::strand<boost::asio::any_io_executor> strand;
     JoinStorageConfig config;
+    IServiceEnvironment& env;
+    std::shared_ptr<JoinPayload> payload;
     bool metricsEnabled{};
     mutable std::mutex mutex;
     detail::SharedMutex operations;
@@ -188,6 +227,7 @@ class HashMapJoinStorage final : public IJoinStorage<K> {
     std::atomic<std::size_t> evictions{};
     std::unique_ptr<metrics::Int64Gauge> count;
     std::unique_ptr<metrics::Int64Counter> evictionsTotal;
+    std::unique_ptr<metrics::Int64Counter> errorsTotal;
     bool running{};
     bool stopped{};
   };
@@ -215,7 +255,8 @@ class HashMapJoinStorage final : public IJoinStorage<K> {
       return {found->second, false};
     auto* owner = servicelib::async::WorkerIoContext::Current();
     auto item = detail::MakeStrandOwned<Item>(owner ? owner->executor() : state_->executor);
-    item->values.resize(index + 1);
+    if (state_->payload) item->payloadId = newJoinPayloadId();
+    else item->values.resize(index + 1);
     item->callback = callback;
     state_->current.emplace(key, item);
     if (state_->metricsEnabled) state_->count->inc();
@@ -298,7 +339,7 @@ static boost::asio::awaitable<void> Expire(std::weak_ptr<State> weakState, K key
       callback = item->callback;
     }
     try {
-      static_cast<void>(co_await callback(item->values));
+      co_await DeliverExpiry(state, item, callback);
     } catch (...) {
     }
     RemoveIfSame(*state, key, item, true);
@@ -373,8 +414,47 @@ static boost::asio::awaitable<void> Expire(std::weak_ptr<State> weakState, K key
     state.current.clear();
   }
 
+  static void ReportError(State& state, const std::exception_ptr& error) {
+    state.errorsTotal->inc();
+    state.env.getLogger().error("join storage failure", {log::Field::Str("stream", state.config.name), log::Field::Err(joinExceptionText(error))});
+  }
+
+  static boost::asio::awaitable<JoinValues> ReadValues(const std::shared_ptr<State>& state, const std::shared_ptr<Item>& item) {
+    if (!item->payloadSaved) co_return JoinValues{};
+    auto data = co_await detail::RunBlocking([payload = state->payload, id = item->payloadId] { return payload->get(id); });
+    co_return decodeJoinValues(data, state->config);
+  }
+
+  static boost::asio::awaitable<void> WriteValues(const std::shared_ptr<State>& state, const std::shared_ptr<Item>& item, const JoinValues& values) {
+    auto data = encodeJoinValues(values, state->config);
+    item->payloadSaved = true;
+    const auto ttl = item->deadline ? std::max(Duration::zero(), *item->deadline - Clock::now()) : state->config.ttl;
+    co_await detail::RunBlocking([payload = state->payload, id = item->payloadId, data = std::move(data), ttl] { payload->put(id, data, ttl); });
+  }
+
+  static boost::asio::awaitable<void> DeleteValues(const std::shared_ptr<State>& state, const std::shared_ptr<Item>& item) {
+    if (!item->payloadSaved) co_return;
+    co_await detail::RunBlocking([payload = state->payload, id = item->payloadId] { payload->erase(id); });
+    item->payloadSaved = false;
+  }
+
+  static boost::asio::awaitable<void> DeliverExpiry(const std::shared_ptr<State>& state, const std::shared_ptr<Item>& item, const JoinValueFunction& callback) {
+    if (!state->payload) { static_cast<void>(co_await callback(item->values, {})); co_return; }
+    JoinValues values;
+    std::exception_ptr error;
+    try {
+      values = co_await ReadValues(state, item);
+      co_await DeleteValues(state, item);
+    } catch (...) { error = std::current_exception(); }
+    if (error) { ReportError(*state, error); values.clear(); }
+    static_cast<void>(co_await callback(values, error));
+  }
+
   std::shared_ptr<State> state_;
 };
+template <typename K, typename Hash = std::hash<K>, typename Equal = std::equal_to<K>>
+using HashMapJoinStorage = KeyedJoinStorage<K, Hash, Equal>;
+
 template <typename K, typename Hash = std::hash<K>,
           typename Equal = std::equal_to<K>>
 std::unique_ptr<IJoinStorage<K>> makeHashMapJoinStorage(
@@ -385,18 +465,11 @@ std::unique_ptr<IJoinStorage<K>> makeHashMapJoinStorage(
 
 template <typename K, typename Hash = std::hash<K>,
           typename Equal = std::equal_to<K>>
-std::unique_ptr<IJoinStorage<K>> makeJoinStorage(api::JoinStorageType type,
+std::unique_ptr<IJoinStorage<K>> makeJoinStorage(const servicelib::config::JoinStorageGroup& group,
                                                  IServiceEnvironment& env,
                                                  JoinStorageConfig config) {
-  switch (type) {
-    case api::JoinStorageType::kHashMap:
-      return makeHashMapJoinStorage<K, Hash, Equal>(env, std::move(config));
-    case api::JoinStorageType::kUndefined:
-    case api::JoinStorageType::kRocksDB:
-    case api::JoinStorageType::kAerospike:
-      throw UnsupportedStoreError();
-  }
-  throw UnsupportedStoreError();
+  group.Validate();
+  return std::make_unique<KeyedJoinStorage<K, Hash, Equal>>(env, std::move(config), group);
 }
 
 

@@ -59,7 +59,7 @@ class CoroutineJoinStorage : public testing::Test {
  protected:
   void SetUp() override {
     servicelib::detail::ParallelExecutorRegistry::Set(io_.get_executor());
-    store_ = std::make_unique<Store>(environment_, servicelib::store::JoinStorageConfig{"coroutine-join", {}, false});
+    store_ = std::make_unique<Store>(environment_, servicelib::store::JoinStorageConfig{"coroutine-join", std::chrono::hours(1), false});
     store_->start(Context{});
   }
   void TearDown() override {
@@ -81,7 +81,7 @@ TEST_F(CoroutineJoinStorage, SuspendedCallbackDoesNotBlockAnotherKeyOrWorker) {
   SingleUseEvent release;
   std::vector<int> order;
   auto first = asio::co_spawn(io_, store_->joinValue(Context{}, "first", 0, 11,
-      [&](JoinValues& values) -> asio::awaitable<bool> {
+      [&](JoinValues& values, std::exception_ptr) -> asio::awaitable<bool> {
         EXPECT_EQ(std::any_cast<int>(values[0][0]), 11);
         order.push_back(1);
         entered.Send();
@@ -92,14 +92,15 @@ TEST_F(CoroutineJoinStorage, SuspendedCallbackDoesNotBlockAnotherKeyOrWorker) {
   auto second = asio::co_spawn(io_, [&]() -> asio::awaitable<void> {
     co_await entered.AsyncWait();
     co_await store_->joinValue(Context{}, "second", 0, 22,
-        [&](JoinValues& values) -> asio::awaitable<bool> {
+        [&](JoinValues& values, std::exception_ptr) -> asio::awaitable<bool> {
           EXPECT_EQ(std::any_cast<int>(values[0][0]), 22);
           order.push_back(2);
           co_return true;
         });
     release.Send();
   }, asio::use_future);
-  io_.run();
+  while (first.wait_for(std::chrono::seconds(0)) != std::future_status::ready ||
+         second.wait_for(std::chrono::seconds(0)) != std::future_status::ready) io_.run_one();
   first.get();
   second.get();
   EXPECT_EQ(order, (std::vector<int>{1, 2, 3}));
@@ -111,7 +112,7 @@ TEST_F(CoroutineJoinStorage, SameKeyRemainsLockedAcrossCallbackSuspension) {
   SingleUseEvent release;
   bool secondCalled = false;
   auto first = asio::co_spawn(io_, store_->joinValue(Context{}, "key", 0, 11,
-      [&](JoinValues&) -> asio::awaitable<bool> {
+      [&](JoinValues&, std::exception_ptr) -> asio::awaitable<bool> {
         entered.Send();
         co_await release.AsyncWait();
         co_return false;
@@ -119,7 +120,7 @@ TEST_F(CoroutineJoinStorage, SameKeyRemainsLockedAcrossCallbackSuspension) {
   auto second = asio::co_spawn(io_, [&]() -> asio::awaitable<void> {
     co_await entered.AsyncWait();
     co_await store_->joinValue(Context{}, "key", 1, 22,
-        [&](JoinValues& values) -> asio::awaitable<bool> {
+        [&](JoinValues& values, std::exception_ptr) -> asio::awaitable<bool> {
           secondCalled = true;
           EXPECT_TRUE(release.IsReady());
           EXPECT_EQ(std::any_cast<int>(values[0][0]), 11);
@@ -133,7 +134,9 @@ TEST_F(CoroutineJoinStorage, SameKeyRemainsLockedAcrossCallbackSuspension) {
     EXPECT_FALSE(secondCalled);
     release.Send();
   }, asio::use_future);
-  io_.run();
+  while (first.wait_for(std::chrono::seconds(0)) != std::future_status::ready ||
+         second.wait_for(std::chrono::seconds(0)) != std::future_status::ready ||
+         observer.wait_for(std::chrono::seconds(0)) != std::future_status::ready) io_.run_one();
   first.get();
   second.get();
   observer.get();
@@ -148,7 +151,7 @@ TEST_F(CoroutineJoinStorage, StopDrainsAdmittedCallbackWithoutBlockingWorker) {
   bool callbackFinished = false;
   bool stopFinished = false;
   auto request = asio::co_spawn(io_, store_->joinValue(Context{}, "key", 0, 11,
-      [&](JoinValues&) -> asio::awaitable<bool> {
+      [&](JoinValues&, std::exception_ptr) -> asio::awaitable<bool> {
         entered.Send();
         co_await release.AsyncWait();
         callbackFinished = true;

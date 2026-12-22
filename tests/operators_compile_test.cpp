@@ -703,13 +703,13 @@ TEST(Operators, MergeDoesNotWaitForQueuedParentAndPreservesCorrelation) {
   DeferredMergePool pool;
   servicelib::TaskPoolCaller<int> deferredCaller{
       *deferred, pool, app.getLogger(), callerParams()};
-  servicelib::DirectCaller<int> directCaller{*direct, callerParams(), true};
+  servicelib::DirectCaller<int> directCaller{*direct, callerParams()};
   const auto context = servicelib::MessageContext{}.withStreamId("mixed-call");
   runOperator(deferredCaller.consume(context, servicelib::Payload<int>::make(2)));
   EXPECT_TRUE(observed.empty());
   ASSERT_EQ(pool.tasks.size(), 1U);
   runOperator(directCaller.consume(context, servicelib::Payload<int>::make(1)));
-  EXPECT_TRUE(directCaller.isAsync());
+
   EXPECT_EQ(observed,
             (std::vector<std::pair<int, std::string>>{{1, "mixed-call"}}));
   pool.drain();
@@ -785,7 +785,7 @@ TEST(Operators, TypedCallerPreservesAllModesAndSharedStatistics) {
                  servicelib::Payload<int>::make(2)));
   runOperator(erased.consume(servicelib::MessageContext{}.withStreamId("erased"),
                  servicelib::Payload<int>::make(3)));
-  EXPECT_FALSE(typed.isAsync());
+
   EXPECT_EQ(&typed.statistics(), &erased.statistics());
   EXPECT_EQ(&copied.statistics(), &erased.statistics());
   EXPECT_EQ(typed.statistics().count(), 3);
@@ -795,11 +795,11 @@ TEST(Operators, TypedCallerPreservesAllModesAndSharedStatistics) {
   EXPECT_EQ(typed.statistics().count(), 4);
 
   servicelib::DirectCaller<int, Consumer> metadataAsync{
-      sink, callerParams(), true};
+      sink, callerParams()};
   View asyncView{metadataAsync};
   runOperator(asyncView.consume(servicelib::MessageContext{}.withStreamId("metadata"),
                     servicelib::Payload<int>::make(4)));
-  EXPECT_TRUE(asyncView.isAsync());
+
   ASSERT_EQ(received.size(), 4);
 
   ImmediateTaskPool pool;
@@ -809,7 +809,7 @@ TEST(Operators, TypedCallerPreservesAllModesAndSharedStatistics) {
   View taskView{task};
   runOperator(taskView.consume(servicelib::MessageContext{}.withStreamId("task"),
                    servicelib::Payload<int>::make(5)));
-  EXPECT_TRUE(taskView.isAsync());
+
   EXPECT_EQ(task.statistics().count(), 1);
   EXPECT_EQ(&taskView.statistics(), &task.statistics());
 
@@ -823,7 +823,7 @@ TEST(Operators, TypedCallerPreservesAllModesAndSharedStatistics) {
   runOperator(priorityView.consume(servicelib::MessageContext{}.withStreamId("zero").withPriority(0),
                        servicelib::Payload<int>::make(7)));
   EXPECT_EQ(priorityPool.lastPriority, 0);
-  EXPECT_TRUE(priorityView.isAsync());
+
   EXPECT_EQ(priorityView.statistics().count(), 2);
 
   // The test driver drains scheduled callbacks: this checks dispatch,
@@ -833,7 +833,7 @@ TEST(Operators, TypedCallerPreservesAllModesAndSharedStatistics) {
   View parallelView{parallel};
   runOperator(parallelView.consume(servicelib::MessageContext{}.withStreamId("parallel"),
                        servicelib::Payload<int>::make(8)));
-  EXPECT_TRUE(parallelView.isAsync());
+
   EXPECT_EQ(parallelView.statistics().count(), 1);
   EXPECT_EQ(received, (std::vector<std::pair<int, std::string>>{
       {1, "typed"}, {2, "copied"}, {3, "erased"}, {4, "metadata"},
@@ -907,24 +907,24 @@ TEST(Operators, CallerSemanticsDispatchPreserveContextPriorityAndStatistics) {
             co_return;
           }));
 
-  servicelib::DirectCaller<int> direct{sink, callerParams(), false};
+  servicelib::DirectCaller<int> direct{sink, callerParams()};
   runOperator(direct.consume(servicelib::MessageContext{}.withStreamId("direct"),
                  servicelib::Payload<int>::make(1)));
-  EXPECT_FALSE(direct.isAsync());
+
   EXPECT_EQ(direct.statistics().count(), 1);
 
-  servicelib::DirectCaller<int> metadataAsync{sink, callerParams(), true};
+  servicelib::DirectCaller<int> metadataAsync{sink, callerParams()};
   runOperator(metadataAsync.consume(
       servicelib::MessageContext{}.withStreamId("function-async"),
       servicelib::Payload<int>::make(2)));
-  EXPECT_TRUE(metadataAsync.isAsync());
+
 
   ImmediateTaskPool taskPool;
   servicelib::testlog::TestLog logger;
   servicelib::TaskPoolCaller<int> task{sink, taskPool, logger, callerParams()};
   runOperator(task.consume(servicelib::MessageContext{}.withStreamId("task"),
                servicelib::Payload<int>::make(3)));
-  EXPECT_TRUE(task.isAsync());
+
   EXPECT_FALSE(taskPool.lastCancelled);
   EXPECT_EQ(task.statistics().count(), 1);
   EXPECT_EQ(taskPool.nameReads, 0);
@@ -947,7 +947,7 @@ TEST(Operators, CallerSemanticsDispatchPreserveContextPriorityAndStatistics) {
   servicelib::ParallelCaller<int> parallel{sink, app, callerParams()};
   runOperator(parallel.consume(servicelib::MessageContext{}.withStreamId("parallel"),
                    servicelib::Payload<int>::make(6)));
-  EXPECT_TRUE(parallel.isAsync());
+
   EXPECT_EQ(parallel.statistics().count(), 1);
 
   std::unique_lock lock(state.mutex);
@@ -979,7 +979,7 @@ TEST(Operators, DirectCallerDoesNotQueueWhileCompletionIsPending) {
           },
           "deferred-completion"));
 
-  servicelib::DirectCaller<int> direct{sink, callerParams(), false};
+  servicelib::DirectCaller<int> direct{sink, callerParams()};
   int completed = 0;
   auto parent = servicelib::AsyncCompletionState::make([&completed] { ++completed; });
   const auto context = servicelib::MessageContext{}

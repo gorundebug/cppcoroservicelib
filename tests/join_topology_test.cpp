@@ -50,7 +50,8 @@ struct JoinValues final {
   boost::asio::awaitable<bool> operator()(
       servicelib::MessageContext context, servicelib::StreamBase&, int& key,
       std::pair<std::vector<std::string>, std::vector<int>>& values,
-      auto&& output) const {
+      auto&& output, std::exception_ptr error) const {
+    if (error) co_return false;
     if (values.first.empty() || values.second.empty()) co_return false;
     co_await output.out(context, std::to_string(key) + ":" + values.first.front() +
                             ":" + std::to_string(values.second.front()));
@@ -72,7 +73,8 @@ struct MultiJoinValues final {
       servicelib::MessageContext context, servicelib::StreamBase&, int& key,
       std::tuple<std::vector<std::string>, std::vector<int>,
                  std::vector<double>>& values,
-      auto&& output) const {
+      auto&& output, std::exception_ptr error) const {
+    if (error) co_return false;
     if (std::get<0>(values).empty() || std::get<1>(values).empty() ||
         std::get<2>(values).empty()) {
       co_return false;
@@ -89,7 +91,8 @@ struct JoinAvailability final {
   boost::asio::awaitable<bool> operator()(
       servicelib::MessageContext context, servicelib::StreamBase&, int& key,
       std::pair<std::vector<std::string>, std::vector<int>>& values,
-      auto&& output) const {
+      auto&& output, std::exception_ptr error) const {
+    if (error) co_return false;
     co_await output.out(context, std::to_string(key) + ":L" +
                             std::to_string(values.first.size()) + ":R" +
                             std::to_string(values.second.size()));
@@ -112,7 +115,8 @@ class JoinApp final : public servicelib::StreamApp<JoinApp, JoinDataTypes> {
     config.id = 3;
     config.name = "inner-join";
     config.joinType = servicelib::api::JoinType::kInner;
-    config.joinStorage = servicelib::api::JoinStorageType::kHashMap;
+    config.joinStorage = {.hashMap = servicelib::config::HashMapJoinStorageConfig{}};
+    config.ttl = 3600000;
     auto& joined = left_->join(
         config, *right_, servicelib::StreamType<std::string>{},
         servicelib::Inner{}, servicelib::InMemory_Strategy{},
@@ -133,7 +137,8 @@ class JoinApp final : public servicelib::StreamApp<JoinApp, JoinDataTypes> {
     servicelib::config::MultiJoinStreamConfig multiConfig;
     multiConfig.id = 13;
     multiConfig.name = "multi-join";
-    multiConfig.joinStorage = servicelib::api::JoinStorageType::kHashMap;
+    multiConfig.joinStorage = {.hashMap = servicelib::config::HashMapJoinStorageConfig{}};
+    multiConfig.ttl = 3600000;
     auto& multiJoined = multiLeft_->multiJoin(
         multiConfig, servicelib::StreamType<std::string>{},
         servicelib::InMemory_Strategy{},
@@ -237,7 +242,8 @@ class JoinApp final : public servicelib::StreamApp<JoinApp, JoinDataTypes> {
     config.id = baseId + 2;
     config.name = name;
     config.joinType = joinType;
-    config.joinStorage = servicelib::api::JoinStorageType::kHashMap;
+    config.joinStorage = {.hashMap = servicelib::config::HashMapJoinStorageConfig{}};
+    config.ttl = 3600000;
     auto& joined = left->join(
         config, *right, servicelib::StreamType<std::string>{}, tag,
         servicelib::InMemory_Strategy{},

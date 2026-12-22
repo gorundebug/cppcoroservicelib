@@ -63,6 +63,8 @@ inline std::string_view TransformationName(
       return "INPUT";
     case api::TransformationType::kSubStream:
       return "SUBSTREAM";
+    case api::TransformationType::kConvert:
+      return "CONVERT";
     case api::TransformationType::kMap:
       return "MAP";
     case api::TransformationType::kFilter:
@@ -250,6 +252,7 @@ inline std::string_view IconPath(api::TransformationType type) noexcept {
   switch (type) {
     case api::TransformationType::kInput:
       return kDatabaseArrowRight;
+    case api::TransformationType::kConvert:
     case api::TransformationType::kMap:
       return kArrowLeftRight;
     case api::TransformationType::kFilter:
@@ -582,9 +585,6 @@ inline void AppendCallSemanticsYaml(
     std::string_view indent) {
   if (semantics.functionCall.has_value()) {
     out << indent << "callSemantics: FunctionCall\n";
-    if (semantics.functionCall->async) {
-      out << indent << "async: true\n";
-    }
   } else if (semantics.taskPool.has_value()) {
     out << indent << "callSemantics: TaskPool\n"
         << indent << "poolName: "
@@ -687,6 +687,9 @@ inline std::string MakeGraphYaml(const config::RuntimeConfig& runtime) {
     if (!link) continue;
     out << "  - from: " << link->from << "\n"
         << "    to: " << link->to << "\n";
+    if (link->order > 0) {
+      out << "    order: " << link->order << "\n";
+    }
     if (link->callSemantics.has_value()) {
       AppendCallSemanticsYaml(out, *link->callSemantics, "    ");
     }

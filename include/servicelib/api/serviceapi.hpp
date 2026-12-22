@@ -47,6 +47,7 @@ enum class TransformationType {
   kWhen = 17,  // When
   kSubStream = 18,  // SubStream
   kQuery = 19,  // Query
+  kConvert = 20,  // Convert
 };
 
 enum class JoinType {

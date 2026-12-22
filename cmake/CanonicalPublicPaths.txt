@@ -44,6 +44,7 @@ operators/cyclelink.inl
 operators/delay.inl
 operators/error.inl
 operators/filter.inl
+operators/convert.inl
 operators/flatmap.inl
 operators/flatmapiterable.inl
 operators/functions.hpp
@@ -80,6 +81,7 @@ runtime/config/loader.hpp
 runtime/config/properties.hpp
 runtime/config/pulsar.hpp
 runtime/config/query.hpp
+runtime/config/join_storage_types.hpp
 runtime/config/stream_types.hpp
 runtime/config/type_types.hpp
 runtime/consumer.hpp
@@ -118,6 +120,7 @@ runtime/serviceapp.hpp
 runtime/status/status.hpp
 runtime/status/web.generated.hpp
 runtime/store/hashmap.hpp
+runtime/store/joinpayload.hpp
 runtime/store/joinstore.hpp
 runtime/store/rotatingmap.hpp
 runtime/store/storage.hpp

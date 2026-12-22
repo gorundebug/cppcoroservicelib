@@ -16,6 +16,7 @@
 #include <servicelib/api/serviceapi.hpp>
 #include <servicelib/api/serviceapi_parse.hpp>
 #include <servicelib/runtime/config/config_parse_common.hpp>
+#include <servicelib/runtime/config/join_storage_types.hpp>
 
 namespace servicelib::config {
 
@@ -116,7 +117,7 @@ struct JoinStreamConfig {
   double yPos{};
   std::string valueType;
   servicelib::api::JoinType joinType{};
-  servicelib::api::JoinStorageType joinStorage{};
+  JoinStorageGroup joinStorage{};
   int ttl{};
   bool renewTTL{};
   std::string functionPackage;
@@ -144,7 +145,7 @@ struct MultiJoinStreamConfig {
   double xPos{};
   double yPos{};
   std::string valueType;
-  servicelib::api::JoinStorageType joinStorage{};
+  JoinStorageGroup joinStorage{};
   int ttl{};
   bool renewTTL{};
   std::string functionPackage;
@@ -223,6 +224,24 @@ struct FlatMapIterableStreamConfig {
 
   servicelib::api::TransformationType GetType() const noexcept {
     return servicelib::api::TransformationType::kFlatMapIterable;
+  }
+  const PropertiesReader& Properties() const { return properties; }
+};
+
+struct ConvertStreamConfig {
+  int id{};
+  std::string name;
+  std::string pipeline;
+  std::string component;
+  int idService{};
+  int idSource{};
+  double xPos{};
+  double yPos{};
+  std::string valueType;
+  PropertiesReader properties;
+
+  servicelib::api::TransformationType GetType() const noexcept {
+    return servicelib::api::TransformationType::kConvert;
   }
   const PropertiesReader& Properties() const { return properties; }
 };
@@ -420,6 +439,7 @@ class StreamConfigRef {
                    std::reference_wrapper<const ProcessStreamConfig>,
                    std::reference_wrapper<const FlatMapStreamConfig>,
                    std::reference_wrapper<const FlatMapIterableStreamConfig>,
+                   std::reference_wrapper<const ConvertStreamConfig>,
                    std::reference_wrapper<const KeyByStreamConfig>,
                    std::reference_wrapper<const MergeStreamConfig>,
                    std::reference_wrapper<const SplitStreamConfig>,
@@ -451,6 +471,7 @@ class StreamConfigRef {
   StreamConfigRef(const FlatMapStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const FlatMapIterableStreamConfig& v)
       : value_(std::cref(v)) {}
+  StreamConfigRef(const ConvertStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const KeyByStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const MergeStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const SplitStreamConfig& v) : value_(std::cref(v)) {}
@@ -631,8 +652,7 @@ inline JoinStreamConfig Parse(const YamlValue& value,
   result.valueType = value["valueType"].As<std::string>("");
   result.joinType = value["joinType"].As<servicelib::api::JoinType>(
       servicelib::api::JoinType::kUndefined);
-  result.joinStorage = value["joinStorage"].As<servicelib::api::JoinStorageType>(
-      servicelib::api::JoinStorageType::kUndefined);
+  result.joinStorage = value["joinStorage"].As<JoinStorageGroup>(JoinStorageGroup{});
   result.ttl = value["ttl"].As<int>(0);
   result.renewTTL = value["renewTTL"].As<bool>(false);
   detail::ParseFunctionFields(value, result);
@@ -661,8 +681,7 @@ inline MultiJoinStreamConfig Parse(
   result.xPos = value["xPos"].As<double>(0.0);
   result.yPos = value["yPos"].As<double>(0.0);
   result.valueType = value["valueType"].As<std::string>("");
-  result.joinStorage = value["joinStorage"].As<servicelib::api::JoinStorageType>(
-      servicelib::api::JoinStorageType::kUndefined);
+  result.joinStorage = value["joinStorage"].As<JoinStorageGroup>(JoinStorageGroup{});
   result.ttl = value["ttl"].As<int>(0);
   result.renewTTL = value["renewTTL"].As<bool>(false);
   detail::ParseFunctionFields(value, result);
@@ -726,6 +745,25 @@ inline FlatMapIterableStreamConfig Parse(
     const YamlValue& value,
     TypeTag<FlatMapIterableStreamConfig>) {
   FlatMapIterableStreamConfig result;
+  result.id = value["id"].As<int>(0);
+  result.name = value["name"].As<std::string>("");
+  result.pipeline = value["pipeline"].As<std::string>("");
+  result.component = value["component"].As<std::string>("");
+  result.idService = value["idService"].As<int>(0);
+  result.idSource = value["idSource"].As<int>(0);
+  result.xPos = value["xPos"].As<double>(0.0);
+  result.yPos = value["yPos"].As<double>(0.0);
+  result.valueType = value["valueType"].As<std::string>("");
+  detail::ParseRemainingProperties(
+      value, {"id", "name", "pipeline", "component", "idService", "idSource", "xPos", "yPos", "valueType"},
+      result.properties);
+  return result;
+}
+
+inline ConvertStreamConfig Parse(
+    const YamlValue& value,
+    TypeTag<ConvertStreamConfig>) {
+  ConvertStreamConfig result;
   result.id = value["id"].As<int>(0);
   result.name = value["name"].As<std::string>("");
   result.pipeline = value["pipeline"].As<std::string>("");

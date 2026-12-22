@@ -315,7 +315,7 @@ class CachedAttributeCaller final : public servicelib::CallerBase {
  public:
   CachedAttributeCaller(Params params, std::string_view type = {}, std::string_view pool = {})
       : CallerBase(std::move(params)) { configureCallAttributes(type, pool); }
-  bool isAsync() const noexcept override { return false; }
+
   void fire(servicelib::MessageContext& context) {
     recordMessage();
     if (samplingEnabled(context)) {

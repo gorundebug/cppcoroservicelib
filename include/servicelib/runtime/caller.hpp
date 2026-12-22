@@ -84,7 +84,6 @@ class CallerBase {
   }
 
   virtual ~CallerBase() = default;
-  virtual bool isAsync() const noexcept = 0;
 
   ConsumeStatistics& statistics() noexcept { return statistics_; }
 
@@ -185,9 +184,8 @@ class Caller<T, StreamConsumer<T>> : public CallerBase {
 template <typename T, typename Consumer = StreamConsumer<T>>
 class DirectCaller final : public Caller<T> {
  public:
-  DirectCaller(Consumer& consumer, CallerBase::Params params,
-               bool async = false)
-      : Caller<T>(std::move(params)), consumer_(consumer), async_(async) {}
+  DirectCaller(Consumer& consumer, CallerBase::Params params)
+      : Caller<T>(std::move(params)), consumer_(consumer) {}
 
   [[nodiscard]] boost::asio::awaitable<void> consume(MessageContext ctx, Payload<T> payload) override {
     this->recordMessage();
@@ -198,11 +196,9 @@ class DirectCaller final : public Caller<T> {
     co_await consumer_.consume(std::move(ctx), std::move(payload));
   }
 
-  bool isAsync() const noexcept override { return async_; }
 
  private:
   Consumer& consumer_;
-  bool async_{};
 };
 
 // ──────────────────────────────────────────────────────────────
@@ -246,7 +242,6 @@ class TaskPoolCaller final : public Caller<T> {
     co_return;
   }
 
-  bool isAsync() const noexcept override { return true; }
 
  private:
   Consumer& consumer_;
@@ -302,7 +297,6 @@ class PriorityTaskPoolCaller final : public Caller<T> {
     co_return;
   }
 
-  bool isAsync() const noexcept override { return true; }
 
  private:
   Consumer& consumer_;
@@ -342,7 +336,6 @@ class ParallelCaller final : public Caller<T> {
     co_return;
   }
 
-  bool isAsync() const noexcept override { return true; }
 
  private:
   Consumer& consumer_;
@@ -376,10 +369,6 @@ class Caller final {
         dispatch_);
   }
 
-  bool isAsync() const noexcept {
-    return std::visit(
-        [](auto* caller) { return caller->isAsync(); }, dispatch_);
-  }
 
   ConsumeStatistics& statistics() const noexcept {
     return std::visit(
@@ -482,9 +471,7 @@ std::unique_ptr<Caller<T>> makeCallerFromEnv(
   }
 
   if (!semantics || semantics->functionCall.has_value()) {
-    const bool async = semantics && semantics->functionCall->async;
-    return std::make_unique<DirectCaller<T, Consumer>>(consumer, std::move(params),
-                                             async);
+    return std::make_unique<DirectCaller<T, Consumer>>(consumer, std::move(params));
   }
 
   if (semantics->taskPool.has_value()) {

@@ -242,13 +242,14 @@ using Left = JoinType<JoinTypeEnum::Left>;
 using Right = JoinType<JoinTypeEnum::Right>;
 using Outer = JoinType<JoinTypeEnum::Outer>;
 
-enum class JoinStrategyEnum { InMemory, RocksDB };
+enum class JoinStrategyEnum { InMemory, RocksDB, Aerospike };
 
 template <JoinStrategyEnum>
 struct JoinStrategy final {};
 
 using InMemory_Strategy = JoinStrategy<JoinStrategyEnum::InMemory>;
 using RocksDB_Strategy = JoinStrategy<JoinStrategyEnum::RocksDB>;
+using Aerospike_Strategy = JoinStrategy<JoinStrategyEnum::Aerospike>;
 
 #ifdef STREAM_ENABLE_COMPILE
 #define StreamFunction(func) make_function(func, #func)

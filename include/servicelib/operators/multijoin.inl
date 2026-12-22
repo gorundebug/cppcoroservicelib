@@ -233,10 +233,13 @@ class MultiJoinImpl final : public MultiJoin<_TTp, _JTp, _JoinStrategy, _CCp>,
     if (!env) {
       throw std::invalid_argument("multi-join runtime environment is null");
     }
-    auto storage = store::makeJoinStorage<Key>(
-        cfg.joinStorage, *env, store::makeJoinStorageConfig(cfg));
-    joinStorage_ = std::shared_ptr<store::IJoinStorage<Key>>(std::move(storage));
+    auto storageConfig = store::makeJoinStorageConfig(cfg);
+    if (cfg.joinStorage.GetType() != api::JoinStorageType::kHashMap) {
+      storageConfig.serializers = makeJoinSerializers(std::make_index_sequence<std::tuple_size_v<_TTp>>{});
+    }
     auto& app = _Context::getExecutionEnvironment().getApp();
+    auto storage = store::makeJoinStorage<Key>(cfg.joinStorage, *env, std::move(storageConfig));
+    joinStorage_ = std::shared_ptr<store::IJoinStorage<Key>>(std::move(storage));
     if constexpr (requires { app.registerStorage(joinStorage_); }) {
       app.registerStorage(joinStorage_);
     } else {
@@ -257,6 +260,11 @@ class MultiJoinImpl final : public MultiJoin<_TTp, _JTp, _JoinStrategy, _CCp>,
   }
 
   template <std::size_t... Indices>
+  static std::vector<std::shared_ptr<const serde::Serializer>> makeJoinSerializers(std::index_sequence<Indices...>) {
+    return {serde::detail::resolve_or_stub<typename std::tuple_element_t<Indices, _TTp>::value_type>({})...};
+  }
+
+  template <std::size_t... Indices>
   static _TTp makeTypedValues(const store::JoinValues& values,
                               std::index_sequence<Indices...>) {
     _TTp result;
@@ -272,13 +280,13 @@ class MultiJoinImpl final : public MultiJoin<_TTp, _JTp, _JoinStrategy, _CCp>,
     }
     co_await joinStorage_->joinValue(
         context, key, index, value,
-        [this, context, key](store::JoinValues& values) mutable -> boost::asio::awaitable<bool> {
-          if (values.empty() || values[0].empty()) co_return false;
+        [this, context, key](store::JoinValues& values, std::exception_ptr error) mutable -> boost::asio::awaitable<bool> {
+          if (!error && (values.empty() || values[0].empty())) co_return false;
           auto typed = makeTypedValues(
               values, std::make_index_sequence<std::tuple_size_v<_TTp>>{});
           auto mutableKey = key;
           co_return co_await f_(context, *this, mutableKey, typed,
-                    Collector<_JTp, MultiJoinImpl>(*this));
+                    Collector<_JTp, MultiJoinImpl>(*this), error);
         });
   }
 

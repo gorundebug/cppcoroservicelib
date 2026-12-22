@@ -92,18 +92,16 @@ void DirectDeliveryWithoutCompletionFrame() {
   };
   run(caller.consume(MessageContext{}, Payload<int>::make(42)));
   Require(called, "direct call returned before invoking the consumer");
-  Require(!caller.isAsync(), "default direct call became async");
-  servicelib::DirectCaller<int> asyncCaller{consumer, Params(), true};
+  servicelib::DirectCaller<int> asyncCaller{consumer, Params()};
   called = false;
   run(asyncCaller.consume(MessageContext{}, Payload<int>::make(42)));
-  Require(called && asyncCaller.isAsync(),
-          "async metadata must not detach direct delivery");
+  Require(called, "direct delivery must invoke the consumer");
 }
 
 void DirectDeliveryPreservesCompletedContext() {
-  for (const bool async : {false, true}) {
+  {
     Consumer consumer;
-    servicelib::DirectCaller<int> caller{consumer, Params(), async};
+    servicelib::DirectCaller<int> caller{consumer, Params()};
     std::stop_source stop;
     stop.request_stop();
     const auto deadline = std::chrono::steady_clock::now() - std::chrono::seconds{1};

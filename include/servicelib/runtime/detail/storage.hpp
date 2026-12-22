@@ -219,8 +219,8 @@ struct can_use_memory_join<
 template <typename T1, typename T2, typename Ctx, JoinStrategyEnum joinStrategy, typename = void>
 struct can_join : std::false_type {};
 
-template <typename T1, typename T2, typename Ctx>
-struct can_join<T1, T2, Ctx, JoinStrategyEnum::InMemory, std::enable_if_t<can_use_memory_join<T1, T2, Ctx>::value>>
+template <typename T1, typename T2, typename Ctx, JoinStrategyEnum strategy>
+struct can_join<T1, T2, Ctx, strategy, std::enable_if_t<can_use_memory_join<T1, T2, Ctx>::value>>
     : std::true_type {};
 
 }  // namespace detail

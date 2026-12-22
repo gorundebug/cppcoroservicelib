@@ -70,8 +70,8 @@ struct MixedSplitConfig final : servicelib::config::IConfig {
       links[index].from = split.id;
       links[index].to = sinks[index].id;
       links[index].callSemantics = servicelib::config::MakeCallSemanticsGroup(
-          servicelib::api::CallSemantics::kFunctionCall, {}, 0,
-          index == 1 || index == 2);
+          servicelib::api::CallSemantics::kFunctionCall);
+      links[index].order = index == 1 ? 1 : (index == 2 ? 2 : 0);
     }
     if (withPool) {
       links[1].callSemantics = servicelib::config::MakeCallSemanticsGroup(
@@ -556,6 +556,42 @@ TEST(OperatorsTopology, TypeChangingFlatMapDoesNotSerializeDirectCallValues) {
 
 TEST(OperatorsTopology, TypeChangingMapDoesNotSerializeDirectCallValues) {
   CheckSerdePropagationAcrossDirectCalls<SerdeOutputProbe>();
+}
+
+struct RecordConvertedValue final {
+  std::vector<long long>* values;
+  boost::asio::awaitable<void> operator()(servicelib::MessageContext, const long long& value) const {
+    values->push_back(value);
+    co_return;
+  }
+};
+
+class ConvertTopologyApp final
+    : public servicelib::StreamExecutionEnvironment<ConvertTopologyApp, TopologyDataTypes> {
+ public:
+  std::shared_ptr<servicelib::InputStream<int, std::monostate, int, ConvertTopologyApp>> input;
+  std::vector<long long> observed;
+  void prepare() {
+    servicelib::config::InputStreamConfig inputConfig;
+    inputConfig.id = 601;
+    inputConfig.name = "convert-input";
+    input = servicelib::makeInputStream<int, std::monostate, int, ConvertTopologyApp>(inputConfig, nullptr, *this);
+    servicelib::config::ConvertStreamConfig convertConfig;
+    convertConfig.id = 602;
+    convertConfig.name = "convert";
+    auto& converted = input->convert(convertConfig, servicelib::StreamType<long long>{});
+    converted.sink(sinkConfig(603, "convert-sink"), servicelib::StreamType<int>{}, servicelib::StreamFunction((RecordConvertedValue{&observed})));
+    static_cast<void>(getExecutionRuntime<>());
+  }
+  void delay(servicelib::Context, servicelib::pool::IDelayPool::Duration,
+             std::function<boost::asio::awaitable<void>()> task) override { scheduleTopologyTask(std::move(task)); }
+};
+
+TEST(OperatorsTopology, ConvertUsesNativeTypeConversion) {
+  ConvertTopologyApp app;
+  app.prepare();
+  runTopology(app.input->consume(servicelib::MessageContext{}, servicelib::Payload<int>::make(42)));
+  EXPECT_EQ(app.observed, (std::vector<long long>{42}));
 }
 
 TEST(OperatorsTopology, SplitBroadcastsAndCaseRoutesExactlyOneBranch) {

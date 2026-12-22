@@ -87,6 +87,23 @@ target_link_libraries(cppcoroservicelib INTERFACE
     cppcoro_io
     OpenSSL::Crypto)
 
+option(CPPCOROSERVICELIB_ENABLE_ROCKSDB "Enable temporary RocksDB Join storage" OFF)
+option(CPPCOROSERVICELIB_ENABLE_AEROSPIKE "Enable temporary Aerospike Join storage" OFF)
+if(CPPCOROSERVICELIB_ENABLE_ROCKSDB)
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(JoinRocksDB REQUIRED IMPORTED_TARGET rocksdb)
+  target_compile_definitions(cppcoroservicelib INTERFACE SERVICELIB_JOIN_ROCKSDB=1)
+  target_link_libraries(cppcoroservicelib INTERFACE PkgConfig::JoinRocksDB)
+endif()
+if(CPPCOROSERVICELIB_ENABLE_AEROSPIKE)
+  list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+  find_package(AerospikeNative REQUIRED)
+  target_compile_definitions(cppcoroservicelib INTERFACE SERVICELIB_JOIN_AEROSPIKE=1)
+  target_link_libraries(cppcoroservicelib INTERFACE AerospikeNative::aerospike)
+  install(FILES cmake/FindAerospikeNative.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/cppcoroservicelib)
+endif()
+
+
 if(CPPCOROSERVICELIB_ENABLE_CRON)
   set(CPPCOROSERVICELIB_CRON_REQUIRES_LIBCRON OFF)
   if(CPPCOROSERVICELIB_DEPENDENCY_MODE STREQUAL "CONAN")
