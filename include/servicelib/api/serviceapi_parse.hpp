@@ -181,14 +181,31 @@ inline RabbitMQExchangeType Parse(const config::YamlValue& value,
   return detail::ParseEnum(value, kRabbitMQExchangeTypeMap);
 }
 
-inline constexpr std::array kProcessPatternMap{
-    std::pair{"Undefined"sv, ProcessPattern::kUndefined},
-    std::pair{"Execute"sv, ProcessPattern::kExecute},
-    std::pair{"Collect"sv, ProcessPattern::kCollect}};
+inline constexpr std::array kVisualStyleMap{
+    std::pair{"read"sv, VisualStyle::kRead},
+    std::pair{"report"sv, VisualStyle::kReport},
+    std::pair{"invoke"sv, VisualStyle::kInvoke},
+    std::pair{"authorize"sv, VisualStyle::kAuthorize},
+    std::pair{"verify"sv, VisualStyle::kVerify},
+    std::pair{"select"sv, VisualStyle::kSelect},
+    std::pair{"prepare"sv, VisualStyle::kPrepare},
+    std::pair{"record"sv, VisualStyle::kRecord},
+    std::pair{"reserve"sv, VisualStyle::kReserve},
+    std::pair{"release"sv, VisualStyle::kRelease},
+    std::pair{"admit"sv, VisualStyle::kAdmit},
+    std::pair{"reconcile"sv, VisualStyle::kReconcile},
+    std::pair{"publish"sv, VisualStyle::kPublish},
+    std::pair{"await"sv, VisualStyle::kAwait},
+    std::pair{"retry"sv, VisualStyle::kRetry},
+    std::pair{"analyze"sv, VisualStyle::kAnalyze},
+    std::pair{"route"sv, VisualStyle::kRoute},
+    std::pair{"purge"sv, VisualStyle::kPurge},
+    std::pair{"account"sv, VisualStyle::kAccount},
+    std::pair{"authenticate"sv, VisualStyle::kAuthenticate}};
 
-inline ProcessPattern Parse(const config::YamlValue& value,
-                         config::TypeTag<ProcessPattern>) {
-  return detail::ParseEnum(value, kProcessPatternMap);
+inline VisualStyle Parse(const config::YamlValue& value,
+                         config::TypeTag<VisualStyle>) {
+  return detail::ParseEnum(value, kVisualStyleMap);
 }
 
 inline constexpr std::array kLogLevelMap{

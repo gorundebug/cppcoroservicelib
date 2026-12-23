@@ -8,6 +8,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
@@ -171,7 +172,7 @@ struct ProcessStreamConfig {
   int idSource{};
   double xPos{};
   double yPos{};
-  servicelib::api::ProcessPattern pattern{};
+  std::optional<servicelib::api::VisualStyle> visualStyle;
   std::string functionPackage;
   std::string functionName;
   bool publicFunction{};
@@ -706,12 +707,13 @@ inline ProcessStreamConfig Parse(
   result.idSource = value["idSource"].As<int>(0);
   result.xPos = value["xPos"].As<double>(0.0);
   result.yPos = value["yPos"].As<double>(0.0);
-  result.pattern = value["pattern"].As<servicelib::api::ProcessPattern>(
-      servicelib::api::ProcessPattern::kUndefined);
+  if (!value["visualStyle"].IsMissing()) {
+    result.visualStyle = value["visualStyle"].As<servicelib::api::VisualStyle>();
+  }
   detail::ParseFunctionFields(value, result);
   detail::ParseRemainingProperties(
       value,
-      {"id", "name", "pipeline", "component", "idService", "idSource", "xPos", "yPos", "pattern",
+      {"id", "name", "pipeline", "component", "idService", "idSource", "xPos", "yPos", "visualStyle",
        "functionPackage", "functionName", "publicFunction", "functionDescription",
        "functionInitializerGroup", "functionModule"},
       result.properties);

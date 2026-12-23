@@ -122,10 +122,27 @@ enum class RabbitMQExchangeType {
   kFanout = 2,  // fanout
 };
 
-enum class ProcessPattern {
-  kUndefined = 0,  // Undefined
-  kExecute = 1,  // Execute
-  kCollect = 2,  // Collect
+enum class VisualStyle {
+  kRead = 0,  // Read
+  kReport = 1,  // Report
+  kInvoke = 2,  // Invoke
+  kAuthorize = 3,  // Authorize
+  kVerify = 4,  // Verify
+  kSelect = 5,  // Select
+  kPrepare = 6,  // Prepare
+  kRecord = 7,  // Record
+  kReserve = 8,  // Reserve
+  kRelease = 9,  // Release
+  kAdmit = 10,  // Admit
+  kReconcile = 11,  // Reconcile
+  kPublish = 12,  // Publish
+  kAwait = 13,  // Await
+  kRetry = 14,  // Retry
+  kAnalyze = 15,  // Analyze
+  kRoute = 16,  // Route
+  kPurge = 17,  // Purge
+  kAccount = 18,  // Account
+  kAuthenticate = 19,  // Authenticate
 };
 
 enum class LogLevel {
