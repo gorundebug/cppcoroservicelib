@@ -264,7 +264,6 @@ struct SourceHandler {
 struct SinkHandler {
   using State = int;
   using Stream = SinkStreamContext<std::string, std::string>;
-  asio::awaitable<std::string> getStreamId(MessageContext context, const std::string&) { co_return std::string(context.streamId()); }
   asio::awaitable<BeginResult<State>> beginRequest(MessageContext context, Stream&) { co_return BeginResult<State>{context, 0}; }
   asio::awaitable<void> consumeMessage(MessageContext context, Stream& stream, State&, const std::string& value, datasink::nats::SinkMessage<std::string>& message) {
     message.value = value;

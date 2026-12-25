@@ -62,13 +62,12 @@ boost::asio::awaitable<typename RPC::Response> HandleClientStreamingSource(
     if (!resultWaitFailed) endpoint.recordFailure(request, error);
   }
   try {
-    co_await endpoint.finish(request, error, [&] {
-      return resultWaitFailed && request->done.IsReady();
+    co_await endpoint.finish(request, error, resultWaitFailed, [&] {
+      return request->done.IsReady();
     });
   } catch (...) {
-    if (!error) error = std::current_exception();
+    error = std::current_exception();
   }
-  if (error && resultWaitFailed) endpoint.recordFailure(request, error);
   endpoint.metrics().requestEnd(startedAt, error);
   if (error) std::rethrow_exception(error);
   std::lock_guard lock(responseMutex);
@@ -116,13 +115,12 @@ boost::asio::awaitable<void> HandleServerStreamingSource(
     if (!resultWaitFailed) endpoint.recordFailure(request, error);
   }
   try {
-    co_await endpoint.finish(request, error, [&] {
-      return resultWaitFailed && request->done.IsReady();
+    co_await endpoint.finish(request, error, resultWaitFailed, [&] {
+      return request->done.IsReady();
     });
   } catch (...) {
-    if (!error) error = std::current_exception();
+    error = std::current_exception();
   }
-  if (error && resultWaitFailed) endpoint.recordFailure(request, error);
   endpoint.metrics().requestEnd(startedAt, error);
   if (error) std::rethrow_exception(error);
 }
@@ -173,13 +171,12 @@ boost::asio::awaitable<void> HandleBidirectionalStreamingSource(
     if (!resultWaitFailed) endpoint.recordFailure(request, error);
   }
   try {
-    co_await endpoint.finish(request, error, [&] {
-      return resultWaitFailed && request->done.IsReady();
+    co_await endpoint.finish(request, error, resultWaitFailed, [&] {
+      return request->done.IsReady();
     });
   } catch (...) {
-    if (!error) error = std::current_exception();
+    error = std::current_exception();
   }
-  if (error && resultWaitFailed) endpoint.recordFailure(request, error);
   endpoint.metrics().requestEnd(startedAt, error);
   if (error) std::rethrow_exception(error);
 }

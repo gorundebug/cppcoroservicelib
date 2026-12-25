@@ -76,7 +76,7 @@ separate requests can legitimately share the same wire correlation ID. A result
 registration is one in-flight invocation at a time. Returning false restores it;
 returning true consumes it. Registration is capped at 4096 keys (4 KiB each).
 
-Sink handler methods follow `getStreamId`, `beginRequest`, `consumeMessage`,
+Sink handler methods follow `beginRequest`, `consumeMessage`,
 `endRequest`. `consumeMessage` receives `datasink::pulsar::SinkMessage<R>&`.
 Set `message.data` (binary `std::string`), `message.key`, `message.properties`,
 and optional `message.eventTimestamp`. `send(callback)` is a void, immediately

@@ -130,10 +130,13 @@ class KeyedJoinStorage final : public IJoinStorage<K> {
 
       if (created && effectiveDeadline) {
         item->deadline = effectiveDeadline;
-        ArmExpiry(key, item, context);
+        item->contextBound = context.deadline().has_value();
+        ArmExpiry(state_, key, item);
+        if (item->contextBound) SubscribeCancellation(key, item, context);
       } else if (!created && state_->config.renewTtl && effectiveDeadline) {
+        // Only the logical deadline is renewed. The expiry keeps the context,
+        // callback and timer of the first value, as in Go.
         item->deadline = effectiveDeadline;
-        ArmExpiry(key, item, context);
         MoveToCurrent(key, item);
       }
 
@@ -194,6 +197,10 @@ class KeyedJoinStorage final : public IJoinStorage<K> {
     std::vector<std::unique_ptr<Cancellation>> cancellations;
     std::optional<Clock::time_point> deadline;
     std::uint64_t generation{};
+    // The first value came with a context deadline: that context ends the
+    // group. Otherwise only the renewable TTL does, and cancellation of the
+    // request that delivered the value is not an expiry.
+    bool contextBound{};
     bool processed{};
   };
   struct State final {
@@ -263,10 +270,10 @@ class KeyedJoinStorage final : public IJoinStorage<K> {
     return {std::move(item), true};
   }
 
-  void ArmExpiry(const K& key, const std::shared_ptr<Item>& item,
-                 const Context& context) {
+  static void ArmExpiry(const std::shared_ptr<State>& state, const K& key,
+                        const std::shared_ptr<Item>& item) {
     const auto generation = ++item->generation;
-    const std::weak_ptr<State> weakState = state_;
+    const std::weak_ptr<State> weakState = state;
     const std::weak_ptr<Item> weakItem = item;
     // The per-key mutex orders arm/cancel commands across callers. Capture
     // immutable timer inputs; only the owner strand touches the timer itself.
@@ -279,7 +286,13 @@ class KeyedJoinStorage final : public IJoinStorage<K> {
         if (!error) ScheduleExpiry(weakState, key, weakItem, generation);
       });
     });
-    auto expire = [weakState, weakItem, key, generation] {
+  }
+
+  void SubscribeCancellation(const K& key, const std::shared_ptr<Item>& item,
+                             const Context& context) {
+    auto expire = [weakState = std::weak_ptr<State>(state_),
+                   weakItem = std::weak_ptr<Item>(item), key,
+                   generation = item->generation] {
       ScheduleExpiry(weakState, key, weakItem, generation);
     };
     AddCancellation(item, context.stopToken(), expire);
@@ -335,6 +348,10 @@ static boost::asio::awaitable<void> Expire(std::weak_ptr<State> weakState, K key
     {
       auto lock = co_await item->mutex.lock();
       if (item->processed || item->generation != generation) co_return;
+      if (!item->contextBound && *item->deadline > Clock::now()) {
+        ArmExpiry(state, key, item);
+        co_return;
+      }
       item->processed = true;
       callback = item->callback;
     }

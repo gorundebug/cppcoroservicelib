@@ -330,7 +330,8 @@ TEST(CustomDataSource, ProducerConsumeReturnsOnlyAfterEndRequest) {
 }
 
 struct DuplicateSourceProbe final {
-  bool duplicateFailurePropagates{false};
+  // Kafka accepts several messages of one stream ID. Custom Source rejects them.
+  bool duplicateAccepted{false};
   servicelib::detail::SingleUseEvent firstConsumed;
   test_async::Event duplicateReturned;
   test_async::Event reuseReturned;
@@ -366,15 +367,7 @@ boost::asio::co_spawn(co_await boost::asio::this_coro::executor,
     consumer(context, servicelib::Payload<std::string>::make("first")),
     [&](std::exception_ptr error) { firstError = error; firstDone.Send(); });
 co_await probe_.firstConsumed.AsyncWait();
-bool duplicateFailed = false;
-try {
-  co_await consumer(context, servicelib::Payload<std::string>::make("duplicate"));
-} catch (const servicelib::store::DuplicateKeyError&) {
-  duplicateFailed = true;
-}
-// Kafka reports processing failure back to its producer so the record is not
-// acknowledged. Custom Source completes through endRequest instead.
-EXPECT_EQ(duplicateFailed, probe_.duplicateFailurePropagates);
+co_await consumer(context, servicelib::Payload<std::string>::make("duplicate"));
 probe_.duplicateReturned.Send();
 co_await firstDone.AsyncWait();
 if (firstError) std::rethrow_exception(firstError);
@@ -432,7 +425,7 @@ struct DuplicateSourceHandler final {
                            const int&) { co_return "answer"; }
   boost::asio::awaitable<void> endRequest(servicelib::MessageContext, auto&, std::exception_ptr error,
                   State& ordinal) {
-    if (ordinal == 2) {
+    if (ordinal == 2 && !probe->duplicateAccepted) {
       EXPECT_TRUE(error);
       if (error) {
         try {
@@ -471,9 +464,10 @@ void CheckDuplicateSourceKeepsOriginalResult(MakeEndpoint makeEndpoint) {
   runCustom(endpoint->stop(servicelib::Context{}));
   probe.rescueFirst = {};
   EXPECT_EQ(probe.begins.load(), 3);
-  EXPECT_EQ(probe.consumes.load(), 2);
-  EXPECT_EQ(probe.duplicateErrors.load(), 1);
-  EXPECT_EQ(probe.successfulEnds.load(), 2);
+  const int accepted = probe.duplicateAccepted ? 3 : 2;
+  EXPECT_EQ(probe.consumes.load(), accepted);
+  EXPECT_EQ(probe.duplicateErrors.load(), 3 - accepted);
+  EXPECT_EQ(probe.successfulEnds.load(), accepted);
 }
 
 TEST(CustomDataSource, DuplicateRegistrationPreservesOriginalResult) {
@@ -487,10 +481,10 @@ TEST(CustomDataSource, DuplicateRegistrationPreservesOriginalResult) {
   });
 }
 
-TEST(KafkaSourceState, DuplicateRegistrationPreservesOriginalResult) {
+TEST(KafkaSourceState, MessagesWithOneStreamIdAreAcceptedAndKeepTheirResults) {
   CheckDuplicateSourceKeepsOriginalResult([](auto& environment, auto& producer,
                                              auto& probe) {
-    probe.duplicateFailurePropagates = true;
+    probe.duplicateAccepted = true;
     using Endpoint = servicelib::datasource::kafka::detail::EndpointState<
         std::string, int, DuplicateSourceHandler, std::exception_ptr,
         std::string, DuplicateSourceProducer>;
@@ -710,12 +704,32 @@ TEST(CustomDataSource, SupportsMultiPushAndPersistentResultCallback) {
   EXPECT_EQ(observed.load(std::memory_order_relaxed), 30);
 }
 
+TEST(WaitingRequests, ResultFindsItsOwnRequest) {
+  TestEnvironment environment;
+  auto& logger = environment.getLogger();
+  servicelib::datasource::detail::WaitingRequests<std::string> waiting;
+  const auto first = std::make_shared<std::string>("first");
+  const auto second = std::make_shared<std::string>("second");
+  // A reply from another transport knows only the stream ID.
+  const auto reply = servicelib::MessageContext{}.withStreamId("shared");
+  const auto firstContext = waiting.bind(reply, "shared", first);
+  EXPECT_EQ(waiting.find(reply, logger, "input"), first);
+  const auto secondContext = waiting.bind(reply, "shared", second);
+  EXPECT_EQ(waiting.find(firstContext, logger, "input"), first);
+  EXPECT_EQ(waiting.find(secondContext, logger, "input"), second);
+  EXPECT_FALSE(waiting.find(reply, logger, "input"));
+
+  waiting.remove("shared", first);
+  EXPECT_FALSE(waiting.find(firstContext, logger, "input"));
+  EXPECT_EQ(waiting.find(reply, logger, "input"), second);
+  waiting.remove("shared", second);
+  EXPECT_FALSE(waiting.find(reply, logger, "input"));
+  EXPECT_EQ(second.use_count(), 1);
+}
+
 struct CustomSinkHandler final {
   using State = int;
   std::string* observed;
-  boost::asio::awaitable<std::string> getStreamId(servicelib::MessageContext, const std::string&) {
-    co_return "sid";
-  }
   boost::asio::awaitable<servicelib::BeginResult<State>> beginRequest(
       servicelib::MessageContext context, auto&) {
     co_return servicelib::BeginResult<State>{std::move(context), 2};
@@ -755,7 +769,7 @@ TEST(CustomDataSink, PreservesLifecycleAndCollectsResult) {
     EXPECT_FALSE(error);
     callbackCalled = true;
    co_return; });
-  runCustom(endpoint.consume(servicelib::MessageContext{},
+  runCustom(endpoint.consume(servicelib::MessageContext{}.withStreamId("sid"),
                    servicelib::Payload<std::string>::make("value")));
   EXPECT_EQ(observed, "sid:value");
   EXPECT_EQ(result, 42);
@@ -770,7 +784,7 @@ TEST(CustomDataSink, UnsampledRequestDoesNotResolveTracingConfiguration) {
                                             CustomSinkHandler>
       endpoint{stream, CustomSinkHandler{&observed}};
   const auto before = environment.serviceConfigReads();
-  runCustom(endpoint.consume(servicelib::MessageContext{},
+  runCustom(endpoint.consume(servicelib::MessageContext{}.withStreamId("sid"),
                    servicelib::Payload<std::string>::make("value")));
   EXPECT_EQ(environment.serviceConfigReads(), before);
   EXPECT_EQ(observed, "sid:value");
@@ -785,11 +799,11 @@ TEST(CustomDataSink, SampledSpansUseCachedTypedGrouping) {
   servicelib::datasink::localsink::Endpoint<std::string, int, CustomSinkHandler>
       endpoint{stream, CustomSinkHandler{&observed}};
   environment.forbidRuntimeConfigReads = true;
-  runCustom(endpoint.consume(servicelib::MessageContext{},
+  runCustom(endpoint.consume(servicelib::MessageContext{}.withStreamId("sid"),
                    servicelib::Payload<std::string>::make("unsampled")));
   EXPECT_TRUE(tracing.spans().empty());
   for (int call = 0; call < 2; ++call) {
-    runCustom(endpoint.consume(servicelib::MessageContext{}.withSampling(true),
+    runCustom(endpoint.consume(servicelib::MessageContext{}.withStreamId("sid").withSampling(true),
                      servicelib::Payload<std::string>::make("sampled")));
   }
   EXPECT_EQ(observed, "sid:sampled");
@@ -819,9 +833,6 @@ TEST(CustomDataSink, SampledSpansUseCachedTypedGrouping) {
 struct MultiPushSinkHandler final {
   using State = int;
   bool fail{};
-  boost::asio::awaitable<std::string> getStreamId(servicelib::MessageContext, const std::string&) {
-    co_return "multi-sid";
-  }
   boost::asio::awaitable<servicelib::BeginResult<State>> beginRequest(
       servicelib::MessageContext context, auto&) {
     co_return servicelib::BeginResult<State>{std::move(context), 0};

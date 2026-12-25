@@ -211,8 +211,6 @@ public:
       throw servicelib::pulsar::AdmissionRejected(
           "Pulsar sink request capacity exhausted");
     context = context.withExternalCancellation(s->stop.get_token());
-    auto id = co_await s->handler.getStreamId(context, payload.get());
-    context = std::move(context).withStreamId(std::move(id));
     tracing::ActiveSpan span;
     if (auto *engine = s->env.getTracing();
         engine && tracing::SamplingEnabled(context)) {

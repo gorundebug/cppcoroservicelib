@@ -59,13 +59,12 @@ class BidirectionalStreamingEndpoint final
       if (!resultWaitFailed) this->recordFailure(request, error);
     }
     try {
-      co_await this->finish(request, error, [&] {
-        return resultWaitFailed && request->done.IsReady();
+      co_await this->finish(request, error, resultWaitFailed, [&] {
+        return request->done.IsReady();
       });
     } catch (...) {
-      if (!error) error = std::current_exception();
+      error = std::current_exception();
     }
-    if (error && resultWaitFailed) this->recordFailure(request, error);
     this->metrics().requestEnd(startedAt, error);
     if (error) std::rethrow_exception(error);
   }

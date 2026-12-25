@@ -246,9 +246,6 @@ class FakeKafkaProducer final
 struct KafkaSinkHandler final {
   using State = int;
   std::uint32_t expectedPartitionCount{4};
-  boost::asio::awaitable<std::string> getStreamId(servicelib::MessageContext, const std::string&) {
-    co_return "kafka-sid";
-  }
   boost::asio::awaitable<servicelib::BeginResult<State>> beginRequest(
       servicelib::MessageContext context, auto&) {
     co_return servicelib::BeginResult<State>{std::move(context), 0};
@@ -363,7 +360,7 @@ TEST(KafkaDataSink, SendsThroughAdapterAndCollectsDeliveryResult) {
   for (const auto* name : {"x-stream-id", "traceparent", "tracestate", "baggage", "x-trace"}) {
     ASSERT_TRUE(producer.observedHeaders.contains(name)) << name;
   }
-  EXPECT_EQ(producer.observedHeaders.at("x-stream-id"), "kafka-sid");
+  EXPECT_EQ(producer.observedHeaders.at("x-stream-id"), "incoming-stream");
   EXPECT_EQ(producer.observedHeaders.at("traceparent"),
             "00-0123456789abcdef0123456789abcdef-fedcba9876543210-01");
   EXPECT_EQ(producer.observedHeaders.at("tracestate"), "vendor=value");
@@ -396,7 +393,7 @@ TEST(KafkaDataSink, OmitsTracingHeadersWhenTracingIsDisabled) {
                                    "0123456789abcdef", true,
                                    "vendor=value", "tenant=test"}),
                    servicelib::Payload<std::string>::make("payload")));
-  const servicelib::detail::KafkaHeaders expected{{"x-stream-id", "kafka-sid"}};
+  const servicelib::detail::KafkaHeaders expected{{"x-stream-id", "incoming-stream"}};
   EXPECT_EQ(producer.observedHeaders, expected);
   EXPECT_EQ(producer.observed, "events:key:payload");
   EXPECT_EQ(result, 17);
@@ -445,9 +442,6 @@ TEST(KafkaDataSink, DisabledEndpointDoesNotStartProducer) {
 struct SkippingKafkaSinkHandler final {
   using State = int;
   bool* partitionCalled;
-  boost::asio::awaitable<std::string> getStreamId(servicelib::MessageContext, const std::string&) {
-    co_return "skip-kafka-sid";
-  }
   boost::asio::awaitable<servicelib::BeginResult<State>> beginRequest(
       servicelib::MessageContext context, auto&) {
     co_return servicelib::BeginResult<State>{std::move(context), 0};
@@ -496,9 +490,6 @@ TEST(KafkaDataSink, DoesNotSelectPartitionForSkippedMessage) {
 
 struct ThrowingPartitionKafkaSinkHandler final {
   using State = int;
-  boost::asio::awaitable<std::string> getStreamId(servicelib::MessageContext, const std::string&) {
-    co_return "partition-error-kafka-sid";
-  }
   boost::asio::awaitable<servicelib::BeginResult<State>> beginRequest(
       servicelib::MessageContext context, auto&) {
     co_return servicelib::BeginResult<State>{std::move(context), 0};
@@ -549,9 +540,6 @@ struct AsyncKafkaSinkHandler final {
   using State = int;
   std::thread::id callerThread;
   std::atomic<bool>* callbackOnAsio;
-  boost::asio::awaitable<std::string> getStreamId(servicelib::MessageContext, const std::string&) {
-    co_return "async-kafka-sid";
-  }
   boost::asio::awaitable<servicelib::BeginResult<State>> beginRequest(
       servicelib::MessageContext context, auto&) {
     co_return servicelib::BeginResult<State>{std::move(context), 0};
@@ -727,9 +715,6 @@ class FailingKafkaProducer final
 struct FailingKafkaSinkHandler final {
   using State = int;
   bool* endedWithError;
-  boost::asio::awaitable<std::string> getStreamId(servicelib::MessageContext, const std::string&) {
-    co_return "failed-kafka-sid";
-  }
   boost::asio::awaitable<servicelib::BeginResult<State>> beginRequest(
       servicelib::MessageContext context, auto&) {
     co_return servicelib::BeginResult<State>{std::move(context), 0};
@@ -780,9 +765,6 @@ TEST(KafkaDataSink, MapsDeliveryFailureToErrorOutputAndEndRequest) {
 
 struct AsyncFailingKafkaSinkHandler final {
   using State = int;
-  boost::asio::awaitable<std::string> getStreamId(servicelib::MessageContext, const std::string&) {
-    co_return "async-failed-kafka-sid";
-  }
   boost::asio::awaitable<servicelib::BeginResult<State>> beginRequest(
       servicelib::MessageContext context, auto&) {
     co_return servicelib::BeginResult<State>{std::move(context), 0};

@@ -61,8 +61,10 @@ class OperatorApp final
  public:
   void streamsInit() {}
   int start() { return 0; }
+  bool rejectDelays = false;
   void delay(servicelib::Context, servicelib::pool::IDelayPool::Duration,
              std::function<boost::asio::awaitable<void>()> task) override {
+    if (rejectDelays) throw std::runtime_error("delay rejected");
     scheduleOperatorTask(std::move(task));
   }
   void parallel(std::function<boost::asio::awaitable<void>()> task) override { scheduleOperatorTask(std::move(task)); }
@@ -371,6 +373,73 @@ TEST(Operators, SinkResultReentersTheStreamGraph) {
   EXPECT_EQ(request, 9);
   EXPECT_EQ(result, "done");
   EXPECT_EQ(sink.getEndpointId(), 23);
+}
+
+namespace {
+struct RejectedDelay final {
+  int calls = 0;
+  std::exception_ptr error;
+
+  std::chrono::milliseconds operator()(servicelib::MessageContext,
+                                       servicelib::IStream&, const int&) {
+    return std::chrono::milliseconds(1);
+  }
+
+  boost::asio::awaitable<void> delayError(servicelib::MessageContext context, servicelib::IStream&,
+                  const int& value, std::exception_ptr failure, auto&& out) {
+    ++calls;
+    error = failure;
+    co_await out.out(std::move(context), value + 1);
+  }
+};
+}  // namespace
+
+TEST(Operators, RejectedDelayIsHandledByDelayError) {
+  auto& app = operatorApp();
+  auto input = inputStream<int>(app, 830, "rejected-delay-input");
+  RejectedDelay function;
+  servicelib::config::DelayStreamConfig config;
+  config.id = 831;
+  auto& delayed =
+      input->delay(config, servicelib::StreamFunction(std::ref(function)));
+  int observed = 0;
+  delayed.sink(sinkConfig(832, "rejected-delay-output"),
+               servicelib::StreamType<int>{},
+               servicelib::StreamFunction(
+                   [&observed](servicelib::MessageContext, const int& value) -> boost::asio::awaitable<void> {
+                     observed = value;
+    co_return;
+                   }));
+
+  app.rejectDelays = true;
+  EXPECT_NO_THROW(runOperator(input->consume(servicelib::MessageContext{}, servicelib::Payload<int>::make(41))));
+  app.rejectDelays = false;
+  EXPECT_EQ(function.calls, 1);
+  EXPECT_THROW(std::rethrow_exception(function.error), std::runtime_error);
+  EXPECT_EQ(observed, 42);
+}
+
+TEST(Operators, RejectedDelayWithoutDelayErrorReachesTheCaller) {
+  auto& app = operatorApp();
+  auto input = inputStream<int>(app, 833, "unhandled-delay-input");
+  servicelib::config::DelayStreamConfig config;
+  config.id = 834;
+  auto& delayed = input->delay(
+      config, servicelib::StreamFunction([](servicelib::MessageContext,
+                                            servicelib::StreamBase&, const int&) {
+        return std::chrono::milliseconds(1);
+      }));
+  delayed.sink(sinkConfig(835, "unhandled-delay-output"),
+               servicelib::StreamType<int>{},
+               servicelib::StreamFunction(
+                   [](servicelib::MessageContext, const int&) -> boost::asio::awaitable<void> {
+    co_return;
+                   }));
+
+  app.rejectDelays = true;
+  EXPECT_THROW(runOperator(input->consume(servicelib::MessageContext{}, servicelib::Payload<int>::make(1))),
+               std::runtime_error);
+  app.rejectDelays = false;
 }
 
 TEST(Operators, DelayUsesRuntimeSchedulerAndPreservesMessageContext) {

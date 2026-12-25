@@ -36,7 +36,7 @@ Use one client/session per endpoint. Existing DataSource/DataSink and typed
 StreamContext result/error contracts are unchanged. Handlers use ordinary Coro
 `boost::asio::awaitable` signatures. Source handlers implement concurrency,
 beginRequest, consumeMessage, getMessageId, endRequest and onError; sink handlers
-implement getStreamId, beginRequest, consumeMessage and endRequest.
+implement beginRequest, consumeMessage and endRequest.
 
 `Message::native()` returns an owned `Entry { std::string id; Fields fields; }`.
 `Fields` is `vector<pair<string,string>>`: ordered, binary-safe, duplicate field

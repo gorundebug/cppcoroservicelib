@@ -485,9 +485,7 @@ class Endpoint final {
     auto operation = requests_.acquire();
     if (!operation || !enabled_.load(std::memory_order_acquire)) co_return;
     auto startedSpan = startTrace(context);
-    auto streamId = co_await handler_.getStreamId(context, payload.get());
-    context = std::move(context).withStreamId(std::move(streamId));
-    if (startedSpan.span()) {
+    if (startedSpan.span() && !context.streamId().empty()) {
       tracing::SpanAttrs(startedSpan.span(),
                          {tracing::Attribute::String(
                              "stream_id", std::string{context.streamId()})});

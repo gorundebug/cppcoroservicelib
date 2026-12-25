@@ -27,7 +27,7 @@ class IEndpoint {
   virtual boost::asio::awaitable<void> stop(Context) = 0;
 };
 
-// Go lifecycle: GetStreamID -> BeginRequest -> ConsumeMessage -> EndRequest.
+// Go lifecycle: BeginRequest -> ConsumeMessage -> EndRequest.
 template <typename T, typename R, typename Handler,
           typename E = std::exception_ptr>
 class Endpoint final : public IEndpoint {
@@ -62,9 +62,7 @@ class Endpoint final : public IEndpoint {
   boost::asio::awaitable<void> consume(MessageContext context, Payload<T> payload) {
     auto startedSpan = startTrace(context);
     const auto originalContext = context;
-    auto streamId = co_await handler_.getStreamId(context, payload.get());
-    context = std::move(context).withStreamId(std::move(streamId));
-    if (startedSpan.span()) {
+    if (startedSpan.span() && !context.streamId().empty()) {
       tracing::SpanAttrs(startedSpan.span(),
                          {tracing::Attribute::String(
                              "stream_id", std::string{context.streamId()})});

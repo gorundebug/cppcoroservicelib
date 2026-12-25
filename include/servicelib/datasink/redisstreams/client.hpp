@@ -222,8 +222,6 @@ public:
       throw servicelib::redisstreams::AdmissionRejected(
           "RedisStreams sink request capacity exhausted");
     context = context.withExternalCancellation(s->stop.get_token());
-    auto id = co_await s->handler.getStreamId(context, payload.get());
-    context = std::move(context).withStreamId(std::move(id));
     tracing::ActiveSpan span;
     if (auto *engine = s->env.getTracing();
         engine && tracing::SamplingEnabled(context)) {

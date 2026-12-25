@@ -2315,7 +2315,8 @@ struct EndResponseHandler {
   }
   boost::asio::awaitable<void> endRequest(servicelib::MessageContext, StreamContext&,
                   std::exception_ptr error, State& state) {
-    if (!error && state.sender) co_await state.sender->send("from-end");
+    if (error) std::rethrow_exception(error);
+    if (state.sender) co_await state.sender->send("from-end");
   
     co_return;
   }
@@ -2366,6 +2367,68 @@ TEST(GrpcDataSource, GrpcModesRespectEndRequestResponseSemanticsWithoutResultStr
     EndResponseTransport transport;
     runGrpc(endpoint.handle(context, transport));
     EXPECT_EQ(transport.responses, (std::vector<std::string>{"from-end"}));
+  }
+}
+
+struct FinalResultHandler final : EndResponseHandler {
+  bool recover{};
+  std::exception_ptr* observed{};
+
+  boost::asio::awaitable<void> consumeMessage(servicelib::MessageContext, auto&, State&,
+                      const std::string&, auto, auto&) {
+    throw std::invalid_argument("consume failed");
+    co_return;
+  }
+  boost::asio::awaitable<void> endRequest(servicelib::MessageContext, auto&, std::exception_ptr error,
+                  State&) {
+    *observed = error;
+    if (!recover) throw std::out_of_range("replacement");
+    co_return;
+  }
+};
+
+// EndRequest decides the final result of the call, as in Go: returning
+// recovers from the error, throwing replaces it.
+TEST(GrpcDataSource, EndRequestDecidesFinalResult) {
+  const auto context = servicelib::MessageContext{}.withStreamId("final");
+  const auto output = [](servicelib::MessageContext, servicelib::Payload<std::string>) -> boost::asio::awaitable<void> { co_return; };
+  for (const bool hasResult : {false, true}) {
+  for (const bool recover : {false, true}) {
+    TestEnvironment environment;
+    SCOPED_TRACE(testing::Message() << "result=" << hasResult << " recover=" << recover);
+    std::exception_ptr observed;
+    const auto check = [&](auto call) {
+      observed = nullptr;
+      if (recover) {
+        EXPECT_NO_THROW(call());
+      } else {
+        EXPECT_THROW(call(), std::out_of_range);
+      }
+      ASSERT_TRUE(observed);
+      EXPECT_THROW(std::rethrow_exception(observed), std::invalid_argument);
+    };
+    servicelib::datasource::grpc::NoStreamingEndpoint<
+        std::string, std::string, std::string, std::string, FinalResultHandler>
+        unary{environment, 1, FinalResultHandler{{}, recover, &observed}, output, hasResult};
+    check([&] {
+      EXPECT_EQ(runGrpc(unary.handle(context, std::string{"one"})), "");
+    });
+    servicelib::datasource::grpc::ServerStreamingEndpoint<
+        std::string, std::string, std::string, std::string, FinalResultHandler>
+        server{environment, 2, FinalResultHandler{{}, recover, &observed}, output, hasResult};
+    EndResponseTransport writer;
+    check([&] { runGrpc(server.handle(context, std::string{"two"}, writer)); });
+    servicelib::datasource::grpc::ClientStreamingEndpoint<
+        std::string, std::string, std::string, std::string, FinalResultHandler>
+        client{environment, 3, FinalResultHandler{{}, recover, &observed}, output, hasResult};
+    EndResponseTransport reader;
+    check([&] { EXPECT_EQ(runGrpc(client.handle(context, reader)), ""); });
+    servicelib::datasource::grpc::BidirectionalStreamingEndpoint<
+        std::string, std::string, std::string, std::string, FinalResultHandler>
+        bidi{environment, 4, FinalResultHandler{{}, recover, &observed}, output, hasResult};
+    EndResponseTransport stream;
+    check([&] { runGrpc(bidi.handle(context, stream)); });
+  }
   }
 }
 
@@ -2610,7 +2673,10 @@ struct LiveSourceHandler {
   }
   boost::asio::awaitable<void> endRequest(servicelib::MessageContext, StreamContext&,
                   std::exception_ptr error, State& state) {
-    if (state.ordinal != 1) co_return;
+    if (state.ordinal != 1) {
+      if (error) std::rethrow_exception(error);
+      co_return;
+    }
     if (!error && state.sender) {
       servicelib::test::EchoResponse response;
       response.set_value("end-response");
@@ -2881,7 +2947,7 @@ struct MissingResultHandler {
         std::rethrow_exception(error);
       } catch (const servicelib::datasource::grpc::RpcCancelledError&) {
         probe->endCancelled = true;
-      } catch (...) {
+        throw;
       }
     }
   

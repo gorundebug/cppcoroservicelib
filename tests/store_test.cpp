@@ -500,7 +500,9 @@ TEST(HashMapJoinStorage, ExplicitCancellationExpiresItem) {
   };
 
   std::stop_source source;
-  runStore(storage.joinValue(servicelib::Context{}.withStopToken(source.get_token()),
+  runStore(storage.joinValue(servicelib::Context{}
+                        .withDeadline(std::chrono::steady_clock::now() + 1h)
+                        .withStopToken(source.get_token()),
                     "key", 0, 1, callback));
   source.request_stop();
 
@@ -546,6 +548,121 @@ TEST(HashMapJoinStorage, RenewTtlInvalidatesOldTimer) {
                 .counter("hashmap_join_storage.evictions_total", JoinLabels())
                 .count(),
             1);
+}
+
+// Later values of a renewed group update its TTL. Expiry stays with the context
+// and the callback of the first value, as in Go.
+TEST(HashMapJoinStorage, RenewalKeepsFirstContextAndCallback) {
+  for (const bool external : {false, true}) {
+    SCOPED_TRACE(external);
+    TestEnvironment environment;
+    servicelib::store::HashMapJoinStorage<std::string> storage{
+        environment, JoinConfig(1h, true)};
+    storage.start(servicelib::Context{});
+    StopStorageOnExit stop_guard{storage};
+
+    std::atomic<int> firstCalls{0};
+    std::atomic<int> secondCalls{0};
+    test_async::Event expired;
+    const auto counting = [&expired](std::atomic<int>& calls) {
+      return [&expired, &calls](servicelib::store::JoinValues&,
+                                std::exception_ptr) -> boost::asio::awaitable<bool> {
+        if (calls.fetch_add(1) == 1) expired.Send();
+        co_return false;
+      };
+    };
+    const auto deadline = std::chrono::steady_clock::now() + 1h;
+    const auto bounded = servicelib::Context{}.withDeadline(deadline);
+    std::stop_source first;
+    runStore(storage.joinValue(external ? bounded.withExternalCancellation(first.get_token())
+                                 : bounded.withStopToken(first.get_token()), "key", 0, 1,
+                      counting(firstCalls)));
+    runStore(storage.joinValue(servicelib::Context{}.withDeadline(deadline), "key", 1, 2,
+                      counting(secondCalls)));
+
+    first.request_stop();
+    ASSERT_TRUE(expired.WaitForEventFor(test_async::kMaxTestWaitTime));
+    EXPECT_EQ(firstCalls.load(), 2);
+    EXPECT_EQ(secondCalls.load(), 1);
+  }
+}
+
+TEST(HashMapJoinStorage, RenewalWithConfiguredTtlKeepsFirstCallback) {
+  TestEnvironment environment;
+  servicelib::store::HashMapJoinStorage<std::string> storage{
+      environment, JoinConfig(50ms, true)};
+  storage.start(servicelib::Context{});
+  StopStorageOnExit stop_guard{storage};
+
+  std::atomic<int> firstCalls{0};
+  std::atomic<int> secondCalls{0};
+  test_async::Event expired;
+  const auto counting = [&expired](std::atomic<int>& calls) {
+    return [&expired, &calls](servicelib::store::JoinValues&,
+                              std::exception_ptr) -> boost::asio::awaitable<bool> {
+      if (calls.fetch_add(1) == 1) expired.Send();
+      co_return false;
+    };
+  };
+  runStore(storage.joinValue(servicelib::Context{}, "key", 0, 1,
+                    counting(firstCalls)));
+  runStore(storage.joinValue(servicelib::Context{}, "key", 1, 2,
+                    counting(secondCalls)));
+
+  ASSERT_TRUE(expired.WaitForEventFor(test_async::kMaxTestWaitTime));
+  EXPECT_EQ(firstCalls.load(), 2);
+  EXPECT_EQ(secondCalls.load(), 1);
+}
+
+TEST(HashMapJoinStorage, DeadlineOfLaterValueDoesNotEndRenewedGroup) {
+  TestEnvironment environment;
+  servicelib::store::HashMapJoinStorage<std::string> storage{
+      environment, JoinConfig(1h, true)};
+  storage.start(servicelib::Context{});
+  StopStorageOnExit stop_guard{storage};
+
+  std::atomic<int> calls{0};
+  const auto callback = [&](servicelib::store::JoinValues&,
+                            std::exception_ptr) -> boost::asio::awaitable<bool> {
+    calls.fetch_add(1);
+    co_return false;
+  };
+  const auto now = std::chrono::steady_clock::now();
+  runStore(storage.joinValue(servicelib::Context{}.withDeadline(now + 1h), "key", 0, 1,
+                    callback));
+  runStore(storage.joinValue(servicelib::Context{}.withDeadline(now + 30ms), "key", 1, 2,
+                    callback));
+
+  test_async::SleepFor(100ms);
+  EXPECT_EQ(calls.load(), 2);
+  EXPECT_EQ(storage.size(), 1);
+}
+
+// Transports cancel the request context when the request is complete. Without
+// a deadline that must not end a group which waits for other requests.
+TEST(HashMapJoinStorage, CancellationWithoutDeadlineKeepsConfiguredTtl) {
+  TestEnvironment environment;
+  servicelib::store::HashMapJoinStorage<std::string> storage{environment,
+                                                             JoinConfig(1h)};
+  storage.start(servicelib::Context{});
+  StopStorageOnExit stop_guard{storage};
+
+  std::atomic<int> calls{0};
+  const auto callback = [&](servicelib::store::JoinValues&,
+                            std::exception_ptr) -> boost::asio::awaitable<bool> {
+    calls.fetch_add(1);
+    co_return false;
+  };
+  std::stop_source request;
+  runStore(storage.joinValue(servicelib::Context{}
+                        .withStopToken(request.get_token())
+                        .withExternalCancellation(request.get_token()), "key", 0, 1,
+                    callback));
+
+  request.request_stop();
+  test_async::SleepFor(50ms);
+  EXPECT_EQ(calls.load(), 1);
+  EXPECT_EQ(storage.size(), 1);
 }
 
 

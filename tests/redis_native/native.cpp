@@ -83,10 +83,6 @@ struct SinkHandler {
       retained;
   std::shared_ptr<detail::SingleUseEvent> ended;
   std::shared_ptr<detail::SingleUseEvent> hold{}, callbackStarted{};
-  asio::awaitable<std::string> getStreamId(MessageContext c,
-                                           const std::string &) {
-    co_return std::string(c.streamId());
-  }
   asio::awaitable<BeginResult<State>> beginRequest(MessageContext c, Stream &) {
     co_return BeginResult<State>{c, 41};
   }
@@ -121,10 +117,6 @@ struct SinkHandler {
 template <class R, class E> struct TypedSinkHandler {
   using State = int;
   using Stream = SinkStreamContext<std::string, R, E>;
-  asio::awaitable<std::string> getStreamId(MessageContext,
-                                           const std::string &) {
-    co_return "typed";
-  }
   asio::awaitable<BeginResult<State>> beginRequest(MessageContext c, Stream &) {
     co_return BeginResult<State>{c, 0};
   }

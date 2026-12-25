@@ -110,7 +110,8 @@ TEST_F(WorkerJoinStorage, ExpiryRunsOnTheItemOwner) {
   EXPECT_EQ(storage->size(), 0u);
 }
 
-TEST_F(WorkerJoinStorage, ForeignRenewalUsesLatestDeadlineAndOriginalOwner) {
+// The context of the first value ends the group, also after a renewal, as in Go.
+TEST_F(WorkerJoinStorage, ForeignRenewalKeepsDeadlineAndOwnerOfFirstValue) {
   Create(1h, true);
   auto callback = [seen = observed](Values& values, std::exception_ptr) -> asio::awaitable<bool> {
     const auto call = seen->calls.fetch_add(1) + 1;
@@ -123,12 +124,12 @@ TEST_F(WorkerJoinStorage, ForeignRenewalUsesLatestDeadlineAndOriginalOwner) {
     co_return false;
   };
   auto first = asio::co_spawn(runtime.executor(), storage->joinValue(
-      servicelib::Context{}.withDeadline(std::chrono::steady_clock::now() + 5s),
+      servicelib::Context{}.withDeadline(std::chrono::steady_clock::now() + 200ms),
       1, 0, 11, callback), asio::use_future);
   ASSERT_EQ(first.wait_for(3s), std::future_status::ready);
   first.get();
   auto second = asio::co_spawn(runtime.executor(), storage->joinValue(
-      servicelib::Context{}.withDeadline(std::chrono::steady_clock::now() + 10ms),
+      servicelib::Context{}.withDeadline(std::chrono::steady_clock::now() + 1h),
       1, 0, 22, callback), asio::use_future);
   ASSERT_EQ(second.wait_for(3s), std::future_status::ready);
   second.get();

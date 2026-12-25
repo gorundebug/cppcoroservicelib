@@ -40,6 +40,8 @@ class Delay : public TransformStream<_Tp, _CCp> {
 };
 
 // DelayFunction: callable (MessageContext, const _Tp&) -> awaitable<duration>.
+// It may also have delayError(MessageContext, IStream&, const _Tp&,
+// std::exception_ptr, Collector<_Tp>), called when the delay is rejected.
 // The context is required for Go parity: soft-deadline functions commonly
 // derive their delay from the request deadline.
 template <typename DelayFunction, typename _CCp = StreamConsumer<_Tp>>
@@ -53,6 +55,25 @@ class DelayImpl final : public Delay<_CCp> {
   friend class StreamBuilderContext;
 
   StreamFunction<DelayFunction, DelayImpl> f_;
+
+  struct Output {
+    DelayImpl& owner;
+    [[nodiscard]] boost::asio::awaitable<void> produce(MessageContext ctx, _Tp value) {
+      co_await owner.context().template consume<_Tp>(
+          std::move(ctx), owner, *owner.consumer(),
+          Payload<_Tp>::make(std::move(value)));
+    }
+  };
+
+  // Go: DelayFunction.DelayError. Optional here: without it a rejected delay
+  // is thrown to the caller.
+  template <typename Function>
+  static constexpr bool kHasDelayError =
+      requires(Function& function, MessageContext ctx, DelayImpl& stream,
+               const _Tp& value, std::exception_ptr error, Output& output) {
+        function.delayError(ctx, stream, value, error,
+                            Collector<_Tp, Output>(output));
+      };
 
  public:
   // Go: DelayStream.Consume — compute per-element duration and use the
@@ -128,6 +149,10 @@ class DelayImpl final : public Delay<_CCp> {
     // Split branches are lightweight derived streams and may not carry a
     // copied StreamBase::env_ pointer. The typed execution context is the
     // authoritative environment for every operator in the graph.
+    // DelayError runs inside this call, so it gets the caller's own context.
+    using Function = std::remove_reference_t<decltype(f_.target())>;
+    std::optional<std::pair<MessageContext, Payload<_Tp>>> original;
+    if constexpr (kHasDelayError<Function>) original.emplace(ctx, payload);
     auto* const downstream = this->consumer().get();
     auto* const producer = this;
     // Delay is an explicit asynchronous graph boundary, just like the Go
@@ -135,9 +160,11 @@ class DelayImpl final : public Delay<_CCp> {
     // timer callback starts a new continuation and must not retain or revive
     // the caller's logical completion frame.
     ctx = std::move(ctx).withoutCompletion();
+    const auto delayContext = ctx;
+    std::exception_ptr rejected;
     try {
       this->context().delay(
-          ctx, duration,
+          delayContext, duration,
           [downstream, producer, context = std::move(ctx),
            value = std::move(payload), span]() mutable -> boost::asio::awaitable<void> {
             if (context.cancelled()) {
@@ -167,19 +194,27 @@ class DelayImpl final : public Delay<_CCp> {
             }
             if (span) tracing::SpanEnd(span.get());
           });
-    } catch (const std::exception& error) {
-      if (span) {
-        tracing::SpanError(span.get(), error.what());
-        tracing::SpanEnd(span.get());
-      }
-      throw;
     } catch (...) {
-      if (span) {
-        tracing::SpanError(span.get(), "<unknown>");
-        tracing::SpanEnd(span.get());
-      }
-      throw;
+      rejected = std::current_exception();
     }
+    if (!rejected) co_return;
+    if (span) {
+      tracing::SpanError(span.get(), tracing::ExceptionMessage(rejected));
+    }
+    std::exception_ptr failure = rejected;
+    if constexpr (kHasDelayError<Function>) {
+      failure = nullptr;
+      try {
+        Output output{*this};
+        co_await f_.target().delayError(original->first, *this, original->second.get(),
+                                 rejected,
+                                 Collector<_Tp, Output>(output));
+      } catch (...) {
+        failure = std::current_exception();
+      }
+    }
+    if (span) tracing::SpanEnd(span.get());
+    if (failure) std::rethrow_exception(failure);
   }
 
  protected:

@@ -419,13 +419,18 @@ class Endpoint : public IEndpoint {
 
   template <typename CompletionReady>
   boost::asio::awaitable<void> finish(std::shared_ptr<Request> request,
-              std::exception_ptr& error, CompletionReady completionReady) {
+              std::exception_ptr& error, bool resultWaitFailed,
+              CompletionReady completionReady) {
     co_await boost::asio::this_coro::reset_cancellation_state(
         boost::asio::disable_cancellation());
     auto lifetimeLock = co_await request->lifetimeMutex.lock();
-    if (error && std::forward<CompletionReady>(completionReady)()) {
-      error = nullptr;
-      if (auto* traceSpan = request->span.get()) traceSpan->addEvent("done_received");
+    if (error && resultWaitFailed) {
+      if (std::forward<CompletionReady>(completionReady)()) {
+        error = nullptr;
+        if (auto* traceSpan = request->span.get()) traceSpan->addEvent("done_received");
+      } else {
+        recordFailure(request, error);
+      }
     }
     // Stop accepting results, but keep the ID reserved while EndRequest runs.
     // In particular, an EndRequest callback may itself deliver a late result;
@@ -450,13 +455,16 @@ class Endpoint : public IEndpoint {
       if (auto* traceSpan = request->span.get()) {
         tracing::SpanError(traceSpan, tracing::ExceptionMessage(endError));
       }
-      if (!error) std::rethrow_exception(endError);
+      std::rethrow_exception(endError);
     }
+    // EndRequest decides the final result, as in Go: returning recovers from
+    // the error, throwing reports or replaces it.
+    error = nullptr;
   }
 
   boost::asio::awaitable<void> finish(std::shared_ptr<Request> request,
               std::exception_ptr& error) {
-    return finish(std::move(request), error, [] { return false; });
+    return finish(std::move(request), error, false, [] { return false; });
   }
 
   boost::asio::awaitable<void> consumeResult(MessageContext context, Payload<R> payload) {
