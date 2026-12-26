@@ -466,6 +466,16 @@ void listenerIdentityExistsBeforeGraphStart() {
     service.prepareMakers();
     auto& node = service.configListenerEnvironment("stream", 87, "Soft Deadline");
     Require(node.getServiceName() == "Metrics Service");
+    struct Entry final : servicelib::ISubStreamEntry {
+      const servicelib::config::SubStreamConfig& getConfig() const override { return config; }
+      servicelib::config::SubStreamConfig config;
+    } entry;
+    entry.config.id = 5;
+    node.registerSubStreamCall(entry);
+    service.configListenerEnvironment("endpoint", 40, "Create Order", {{12, "Orders"}})
+        .registerSubStreamCall(entry);
+    const auto calls = service.subStreamCalls();
+    Require(calls.size() == 2 && calls[0].caller.id == 87 && calls[1].caller.id == 12);
     node.registerConfigListener({
         [](auto) -> std::optional<std::string> { return std::nullopt; },
         [](auto) {}});

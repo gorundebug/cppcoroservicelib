@@ -156,3 +156,99 @@ TEST(Status, UsesAuthoredProcessVisualStyle) {
   EXPECT_NE(servicelib::status::StreamIconPath(runtime, ref),
             servicelib::status::ProcessVisualIcon(servicelib::api::VisualStyle::kVerify));
 }
+
+namespace {
+
+template <typename Config>
+Config MakeStream(int id, std::string name, int source) {
+  Config config;
+  config.id = id;
+  config.name = std::move(name);
+  config.idService = 1;
+  config.idSource = source;
+  return config;
+}
+
+struct CallGraph final : servicelib::config::IConfig {
+  using Map = servicelib::config::MapStreamConfig;
+  using Entry = servicelib::config::SubStreamConfig;
+  servicelib::config::InputStreamConfig orders =
+      MakeStream<servicelib::config::InputStreamConfig>(1, "Orders", 0);
+  Map decide = MakeStream<Map>(2, "Decide", 1);
+  Entry search = MakeStream<Entry>(3, "Search", 4);
+  Map searchStep = MakeStream<Map>(4, "Search Step", 3);
+  Entry price = MakeStream<Entry>(5, "Price", 6);
+  Map priceStep = MakeStream<Map>(6, "Price Step", 5);
+  Map recover = MakeStream<Map>(7, "Recover", -4);
+
+  std::vector<const servicelib::config::ServiceConfig*> GetServices() const override { return {}; }
+  std::vector<servicelib::config::StreamConfigRef> GetStreams() const override {
+    return {orders, decide, search, searchStep, price, priceStep, recover};
+  }
+  std::vector<servicelib::config::DataConnectorConfigRef> GetDataConnectors() const override { return {}; }
+  std::vector<servicelib::config::EndpointConfigRef> GetEndpoints() const override { return {}; }
+  std::vector<const servicelib::config::PoolConfig*> GetPools() const override { return {}; }
+  std::vector<const servicelib::config::LinkConfig*> GetLinks() const override { return {}; }
+  std::vector<const servicelib::config::ModuleConfig*> GetModules() const override { return {}; }
+  std::vector<const servicelib::config::TypeConfig*> GetTypes() const override { return {}; }
+};
+
+struct CallEntry final : servicelib::ISubStreamEntry {
+  explicit CallEntry(servicelib::config::SubStreamConfig value) : config(std::move(value)) {}
+  const servicelib::config::SubStreamConfig& getConfig() const override { return config; }
+  servicelib::config::SubStreamConfig config;
+};
+
+using Calls = std::vector<std::pair<std::pair<int, std::string>, std::pair<int, std::string>>>;
+
+std::string FinishCalls(const Calls& calls) {
+  const CallGraph graph;
+  servicelib::SubStreamCalls registry;
+  for (const auto& [caller, entry] : calls) {
+    registry.add(servicelib::SubStreamCall::Stream{caller.first, caller.second},
+                 CallEntry(MakeStream<servicelib::config::SubStreamConfig>(entry.first, entry.second, 0)));
+  }
+  try {
+    registry.finish(graph, 1);
+  } catch (const std::invalid_argument& error) {
+    return error.what();
+  }
+  return {};
+}
+
+}  // namespace
+
+TEST(SubStreamCalls, AreValidatedAgainstTheGraph) {
+  const std::pair<int, std::string> decide{2, "Decide"}, search{3, "Search"},
+      searchStep{4, "Search Step"}, price{5, "Price"}, priceStep{6, "Price Step"},
+      recover{7, "Recover"};
+  EXPECT_EQ(FinishCalls({{decide, search}, {searchStep, price}}), "");
+  const auto fails = [](const Calls& calls, std::string_view expected) {
+    const auto message = FinishCalls(calls);
+    EXPECT_NE(message.find(expected), std::string::npos) << message;
+  };
+  fails({{decide, search}, {decide, search}}, "registers the call of SubStream \"Search\" twice");
+  fails({{decide, searchStep}}, "\"Search Step\", which is not a SubStream");
+  fails({{decide, {90, "Other"}}}, "\"Other\", which is not a SubStream");
+  fails({{{91, "Ghost"}, search}}, "\"Ghost\" that calls SubStream \"Search\" is not in the graph");
+  fails({{searchStep, search}}, "cycle: Search -> Search");
+  fails({{searchStep, price}, {priceStep, search}}, "cycle: Price -> Search -> Price");
+  fails({{recover, search}}, "cycle: Search -> Search");
+}
+
+TEST(SubStreamCalls, NeedACallingStreamAndAnOpenGraph) {
+  const CallGraph graph;
+  const CallEntry entry(graph.search);
+  servicelib::SubStreamCalls registry;
+  registry.add(std::nullopt, entry);
+  EXPECT_THROW(registry.finish(graph, 1), std::invalid_argument);
+  EXPECT_THROW(registry.add(servicelib::SubStreamCall::Stream{2, "Decide"}, entry), std::logic_error);
+}
+
+TEST(SubStreamCalls, AreExportedWithTheGraph) {
+  const auto config = mockservice::config::MakeConfig();
+  const servicelib::config::RuntimeConfig runtime(config);
+  EXPECT_NE(servicelib::status::MakeGraphYaml(runtime, {{{2, "Decide"}, {3, "Search"}}})
+                .find("substreamCalls:\n  - caller: 2\n    entry: 3\n"),
+            std::string::npos);
+}

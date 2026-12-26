@@ -265,7 +265,7 @@ class StreamExecutionEnvironment : public NotCopyableOrMovable,
 
   std::string makeStatusGraphYaml() const {
     const auto runtime = getRuntimeConfigSnapshot();
-    return runtime ? status::MakeGraphYaml(*runtime) : std::string{};
+    return runtime ? status::MakeGraphYaml(*runtime, subStreamCalls()) : std::string{};
   }
 
   void printTopology(TopologyPrinter& printer) const {

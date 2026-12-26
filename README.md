@@ -127,6 +127,21 @@ co_await lookup->consume(context, payload, collector);
 `servicelib/runtime/common.hpp`. Use the runtime's context and cancellation
 conventions; never block all execution capacity needed by the substream.
 
+In the maker, declare the call next to the place that passes the handle to the
+function. Use the environment that the maker received; it already knows the
+calling stream, also for the maker of an endpoint function:
+
+```cpp
+auto lookup = getLookupSubStream();
+environment.registerSubStreamCall(*lookup);
+```
+
+The service does not start when a call is registered on the service environment,
+twice, for a SubStream outside the graph, or as part of a cycle. Registration
+after the graph was built throws. The status graph lists the registered calls in
+`substreamCalls`. An unregistered call still works; it is only missing from
+these checks.
+
 The graph is constructed once. Per-call context state isolates concurrent and
 nested invocations, and the collector receives the original caller context.
 Callbacks within one call are serialized. Preserve context through business

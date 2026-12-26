@@ -15,6 +15,7 @@
 #include <string>
 
 #include <servicelib/runtime/config/config.hpp>
+#include <servicelib/runtime/substream_calls.hpp>
 #include <servicelib/runtime/pool/pool.hpp>
 #include <servicelib/runtime/environment/log/log.hpp>
 #include <servicelib/runtime/environment/metrics/metrics.hpp>
@@ -89,7 +90,22 @@ class IServiceEnvironment {
       }});
   }
 
-  IServiceEnvironment& configListenerEnvironment(std::string kind, int id, std::string name);
+  // Declare that the function built by this maker calls a SubStream. Use the
+  // environment that the maker received: it knows the calling stream. Pass the
+  // value returned by the service accessor, next to the place that puts it into
+  // the dependencies of the function. The graph is validated when it is
+  // complete; a mistake stops the startup.
+  void registerSubStreamCall(const ISubStreamEntry& entry) {
+    substream_calls_->add(calling_stream_, entry);
+  }
+
+  [[nodiscard]] std::vector<SubStreamCall> subStreamCalls() const { return substream_calls_->list(); }
+
+  // Listeners belong to the stream or endpoint. SubStream calls belong to the
+  // stream the maker serves: the maker of an endpoint function passes it
+  // separately because several streams can share an endpoint.
+  IServiceEnvironment& configListenerEnvironment(std::string kind, int id, std::string name,
+      std::optional<SubStreamCall::Stream> stream = std::nullopt);
 
   // Stable graph identity. Concrete service environments cache this value
   // while the graph is initialized so telemetry never reads configuration on
@@ -105,6 +121,10 @@ class IServiceEnvironment {
   virtual tracing::Tracing* getTracing() = 0;
 
  protected:
+  void finishSubStreamCalls(const config::IConfig& config, int serviceId) {
+    substream_calls_->finish(config, serviceId);
+  }
+
   void closeConfigListeners() {
     config_listeners_->Close();
     const std::lock_guard lock(maker_environments_mutex_);
@@ -116,13 +136,16 @@ class IServiceEnvironment {
   std::atomic<std::size_t> listener_index_{};
   std::string listener_kind_{"service"}, listener_name_;
   int listener_id_{};
+  std::optional<SubStreamCall::Stream> calling_stream_;
+  std::shared_ptr<SubStreamCalls> substream_calls_ = std::make_shared<SubStreamCalls>();
   std::mutex maker_environments_mutex_;
   std::vector<std::unique_ptr<IServiceEnvironment>> maker_environments_;
   std::shared_ptr<config::detail::ConfigListenerGroup> config_listeners_ =
       std::make_shared<config::detail::ConfigListenerGroup>();
 };
 
-inline IServiceEnvironment& IServiceEnvironment::configListenerEnvironment(std::string kind, int id, std::string name) {
+inline IServiceEnvironment& IServiceEnvironment::configListenerEnvironment(std::string kind, int id, std::string name,
+    std::optional<SubStreamCall::Stream> stream) {
   class Scoped final : public IServiceEnvironment {
    public:
     explicit Scoped(IServiceEnvironment& owner) : owner_(owner) {}
@@ -134,6 +157,9 @@ inline IServiceEnvironment& IServiceEnvironment::configListenerEnvironment(std::
    private: IServiceEnvironment& owner_;
   };
   auto scoped = std::make_unique<Scoped>(*this);
+  if (!stream && kind == "stream") stream = SubStreamCall::Stream{id, name};
+  scoped->calling_stream_ = std::move(stream);
+  scoped->substream_calls_ = substream_calls_;
   scoped->listener_kind_ = std::move(kind);
   scoped->listener_id_ = id;
   scoped->listener_name_ = std::move(name);
@@ -155,6 +181,15 @@ class IRuntimeEnvironment : public IServiceEnvironment {
   virtual std::shared_ptr<const config::RuntimeConfig>
   getRuntimeConfigSnapshot() const = 0;
 
+
+  // Validates the registered SubStream calls against the complete graph.
+  // Generated code calls it once, after the graph is built.
+  void finishSubStreamCalls() {
+    const auto service = getServiceConfigSnapshot();
+    const auto runtime = getRuntimeConfigSnapshot();
+    if (!service || !runtime) throw std::logic_error("service config is not published");
+    IServiceEnvironment::finishSubStreamCalls(runtime->GetConfig(), service->id);
+  }
 
   virtual pool::ITaskPool* getTaskPool(const std::string& name) = 0;
   virtual pool::IPriorityTaskPool* getPriorityTaskPool(
