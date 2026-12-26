@@ -180,13 +180,15 @@ struct CallGraph final : servicelib::config::IConfig {
   Entry price = MakeStream<Entry>(5, "Price", 6);
   Map priceStep = MakeStream<Map>(6, "Price Step", 5);
   Map recover = MakeStream<Map>(7, "Recover", -4);
+  servicelib::config::HttpEndpointConfig createOrder{.id = 40, .name = "Create Order", .idDataConnector = 41};
+  servicelib::config::HttpDataConnectorConfig connector{.id = 41, .name = "Orders API"};
 
   std::vector<const servicelib::config::ServiceConfig*> GetServices() const override { return {}; }
   std::vector<servicelib::config::StreamConfigRef> GetStreams() const override {
     return {orders, decide, search, searchStep, price, priceStep, recover};
   }
-  std::vector<servicelib::config::DataConnectorConfigRef> GetDataConnectors() const override { return {}; }
-  std::vector<servicelib::config::EndpointConfigRef> GetEndpoints() const override { return {}; }
+  std::vector<servicelib::config::DataConnectorConfigRef> GetDataConnectors() const override { return {connector}; }
+  std::vector<servicelib::config::EndpointConfigRef> GetEndpoints() const override { return {createOrder}; }
   std::vector<const servicelib::config::PoolConfig*> GetPools() const override { return {}; }
   std::vector<const servicelib::config::LinkConfig*> GetLinks() const override { return {}; }
   std::vector<const servicelib::config::ModuleConfig*> GetModules() const override { return {}; }
@@ -245,10 +247,21 @@ TEST(SubStreamCalls, NeedACallingStreamAndAnOpenGraph) {
   EXPECT_THROW(registry.add(servicelib::SubStreamCall::Stream{2, "Decide"}, entry), std::logic_error);
 }
 
-TEST(SubStreamCalls, AreExportedWithTheGraph) {
-  const auto config = mockservice::config::MakeConfig();
-  const servicelib::config::RuntimeConfig runtime(config);
-  EXPECT_NE(servicelib::status::MakeGraphYaml(runtime, {{{2, "Decide"}, {3, "Search"}}})
-                .find("substreamCalls:\n  - caller: 2\n    entry: 3\n"),
-            std::string::npos);
+TEST(SubStreamCalls, AreExportedWithTheirOwner) {
+  CallGraph graph;
+  graph.orders.idEndpoint = 40;
+  const servicelib::config::RuntimeConfig runtime(graph);
+  const auto yaml = servicelib::status::MakeGraphYaml(
+      runtime, {{{2, "Decide"}, {3, "Search"}}, {{2, "Decide"}, {5, "Price"}}, {{1, "Orders"}, {3, "Search"}}});
+  const auto stream = [&yaml](int id) {
+    const auto start = yaml.find("\n  - id: " + std::to_string(id) + "\n");
+    return yaml.substr(start, yaml.find("\n  - id: ", start + 1) - start);
+  };
+  EXPECT_NE(stream(2).find("    idCalls: [3, 5]"), std::string::npos) << yaml;
+  EXPECT_NE(stream(1).find("    idEndpoint: 40"), std::string::npos) << yaml;
+  EXPECT_EQ(stream(1).find("idCalls"), std::string::npos) << yaml;
+  EXPECT_NE(yaml.find("endpoints:\n  - id: 40\n    name: \"Create Order\"\n"
+                      "    idDataConnector: 41\n    tracingEnabled: false\n    idCalls: [3]\n"),
+            std::string::npos) << yaml;
+  EXPECT_EQ(servicelib::status::MakeGraphYaml(runtime).find("idCalls"), std::string::npos);
 }

@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -14,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -630,9 +632,38 @@ inline void AppendCallSemanticsYaml(
   }
 }
 
+// Zero when the stream has no endpoint.
+inline int StreamEndpointId(const config::StreamConfigRef& stream) {
+  if (const auto* input = stream.As<config::InputStreamConfig>()) return input->idEndpoint;
+  if (const auto* sink = stream.As<config::SinkStreamConfig>()) return sink->idEndpoint;
+  if (const auto* query = stream.As<config::QueryStreamConfig>()) return query->idEndpoint;
+  return 0;
+}
+
+inline void AppendIdsYaml(std::ostringstream& out, std::string_view name,
+                          const std::vector<int>& ids) {
+  out << "    " << name << ": [";
+  for (std::size_t i = 0; i < ids.size(); ++i) {
+    if (i != 0) out << ", ";
+    out << ids[i];
+  }
+  out << "]\n";
+}
+
 inline std::string MakeGraphYaml(const config::RuntimeConfig& runtime,
                                  const std::vector<SubStreamCall>& calls = {}) {
   const auto& config = runtime.GetConfig();
+  // Calls registered by function makers. The function behind a stream with an
+  // endpoint belongs to that endpoint.
+  std::unordered_map<int, std::vector<int>> streamCalls;
+  std::unordered_map<int, std::vector<int>> endpointCalls;
+  for (const auto& call : calls) {
+    const auto stream = runtime.GetStreamConfigByID(call.caller.id);
+    if (!stream) continue;
+    const int idEndpoint = StreamEndpointId(*stream);
+    auto& ids = idEndpoint != 0 ? endpointCalls[idEndpoint] : streamCalls[call.caller.id];
+    if (std::find(ids.begin(), ids.end(), call.entry.id) == ids.end()) ids.push_back(call.entry.id);
+  }
   std::ostringstream out;
   out << "services:\n";
   for (const auto* service : config.GetServices()) {
@@ -659,43 +690,46 @@ inline std::string MakeGraphYaml(const config::RuntimeConfig& runtime,
     if (const auto* query = stream.As<config::QueryStreamConfig>()) {
       out << "    idEndpoint: " << query->idEndpoint << "\n";
       out << "    valueType: " << YamlString(query->valueType) << "\n";
+    } else if (const int idEndpoint = StreamEndpointId(stream); endpointCalls.contains(idEndpoint)) {
+      out << "    idEndpoint: " << idEndpoint << "\n";
     }
     if (stream.GetIdSource() != 0) {
       out << "    idSource: " << stream.GetIdSource() << "\n";
     }
     if (!stream.GetIdSources().empty()) {
-      out << "    idSources: [";
-      for (std::size_t i = 0; i < stream.GetIdSources().size(); ++i) {
-        if (i != 0) out << ", ";
-        out << stream.GetIdSources()[i];
-      }
-      out << "]\n";
+      AppendIdsYaml(out, "idSources", stream.GetIdSources());
+    }
+    if (const auto found = streamCalls.find(stream.GetID()); found != streamCalls.end()) {
+      AppendIdsYaml(out, "idCalls", found->second);
     }
   }
-  // Calls registered by function makers, as IDs of the streams.
-  if (!calls.empty()) out << "substreamCalls:\n";
-  for (const auto& call : calls) {
-    out << "  - caller: " << call.caller.id << "\n"
-        << "    entry: " << call.entry.id << "\n";
-  }
-  // Export only Query endpoints reachable from the graph. The explicit field
-  // list deliberately excludes DSNs and arbitrary application properties.
-  std::vector<int> queryEndpoints;
+  // Export only the endpoints of Query streams and of functions that call
+  // SubStreams. The explicit field list deliberately excludes DSNs and
+  // arbitrary application properties.
+  std::vector<int> endpoints;
   std::vector<int> queryConnectors;
   std::unordered_set<int> seenEndpoints;
   std::unordered_set<int> seenConnectors;
   for (const auto& stream : config.GetStreams()) {
-    if (const auto* query = stream.As<config::QueryStreamConfig>()) {
-      if (seenEndpoints.insert(query->idEndpoint).second)
-        queryEndpoints.push_back(query->idEndpoint);
-    }
+    const int idEndpoint = StreamEndpointId(stream);
+    if (!stream.As<config::QueryStreamConfig>() && !endpointCalls.contains(idEndpoint)) continue;
+    if (seenEndpoints.insert(idEndpoint).second) endpoints.push_back(idEndpoint);
   }
-  if (!queryEndpoints.empty()) out << "endpoints:\n";
-  for (const auto id : queryEndpoints) {
+  if (!endpoints.empty()) out << "endpoints:\n";
+  for (const auto id : endpoints) {
     const auto endpoint = runtime.GetEndpointConfigByID(id);
     if (!endpoint) continue;
+    const auto endpointCall = endpointCalls.find(id);
     const auto* query = endpoint->As<config::QueryEndpointConfig>();
-    if (!query) continue;
+    if (!query) {
+      if (endpointCall == endpointCalls.end()) continue;
+      out << "  - id: " << endpoint->GetID() << "\n"
+          << "    name: " << YamlString(endpoint->GetName()) << "\n"
+          << "    idDataConnector: " << endpoint->GetIdDataConnector() << "\n"
+          << "    tracingEnabled: " << (endpoint->GetTracingEnabled() ? "true" : "false") << "\n";
+      AppendIdsYaml(out, "idCalls", endpointCall->second);
+      continue;
+    }
     out << "  - id: " << query->id << "\n"
         << "    name: " << YamlString(query->name) << "\n"
         << "    idDataConnector: " << query->idDataConnector << "\n"
@@ -706,6 +740,7 @@ inline std::string MakeGraphYaml(const config::RuntimeConfig& runtime,
         << "    functionName: " << YamlString(query->functionName) << "\n";
     if (!query->sqlFile.empty()) out << "    sqlFile: " << YamlString(query->sqlFile) << "\n";
     if (!query->bucket.empty()) out << "    bucket: " << YamlString(query->bucket) << "\n";
+    if (endpointCall != endpointCalls.end()) AppendIdsYaml(out, "idCalls", endpointCall->second);
     if (seenConnectors.insert(query->idDataConnector).second)
       queryConnectors.push_back(query->idDataConnector);
   }
