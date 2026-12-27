@@ -5,6 +5,7 @@
 #include <boost/asio/awaitable.hpp>
 #include <servicelib/runtime/context.hpp>
 #include <climits>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -59,9 +60,15 @@ class Connection final {
            PQtransactionStatus(connection_.get()) == PQTRANS_IDLE;
   }
 
+  [[nodiscard]] PGTransactionStatusType transactionStatus() const noexcept {
+    return connection_ ? PQtransactionStatus(connection_.get()) : PQTRANS_UNKNOWN;
+  }
+
+  // An error closes the connection. With `keep`, used inside a transaction, a
+  // failed statement or receiver leaves it open: the rest of the answer is read.
   template <typename Wait, typename Receiver>
   boost::asio::awaitable<void> query(const MessageContext& context,
-      const Statement& statement, bool rows, Wait&& wait, Receiver&& receive) {
+      const Statement& statement, bool rows, Wait&& wait, Receiver&& receive, bool keep = false) {
     if (busy_) throw std::logic_error("PostgreSQL connection already has an active request");
     if (!connection_) throw std::runtime_error("PostgreSQL connection is closed");
     checkContext(context);
@@ -81,6 +88,7 @@ class Connection final {
       formats.push_back(parameter.format);
       types.push_back(parameter.type);
     }
+    std::exception_ptr failure;
     try {
       if (!PQsendQueryParams(native, statement.sql.c_str(), static_cast<int>(values.size()),
               types.data(), values.data(), lengths.data(), formats.data(), statement.resultFormat))
@@ -106,33 +114,36 @@ class Connection final {
         }
         Result result(PQgetResult(native), &PQclear);
         if (!result) break;
-        switch (PQresultStatus(result.get())) {
-          case PGRES_SINGLE_TUPLE:
-            if (!rows) throw std::invalid_argument("Use Rows for a PostgreSQL statement returning rows");
-            co_await receive(*result);
-            break;
-          case PGRES_TUPLES_OK:
-            if (!rows) throw std::invalid_argument("Use Rows for a PostgreSQL statement returning rows");
-            terminal = true;
-            break;
-          case PGRES_COMMAND_OK:
-            if (rows) throw std::invalid_argument("Use Execute for a PostgreSQL statement without rows");
-            terminal = true;
-            co_await receive(*result);
-            break;
-          default: {
-            const char* state = PQresultErrorField(result.get(), PG_DIAG_SQLSTATE);
-            throw Error(state ? state : "");
+        const auto status = PQresultStatus(result.get());
+        if (status == PGRES_FATAL_ERROR) {
+          const char* state = PQresultErrorField(result.get(), PG_DIAG_SQLSTATE);
+          if (!failure) failure = std::make_exception_ptr(Error(state ? state : ""));
+        } else if (status != PGRES_SINGLE_TUPLE && status != PGRES_TUPLES_OK &&
+                   status != PGRES_COMMAND_OK) {
+          throw Error({});
+        } else if (!failure) {
+          try {
+            if (rows && status == PGRES_COMMAND_OK)
+              throw std::invalid_argument("Use Execute for a PostgreSQL statement without rows");
+            if (!rows && status != PGRES_COMMAND_OK)
+              throw std::invalid_argument("Use Rows for a PostgreSQL statement returning rows");
+            if (status != PGRES_TUPLES_OK) co_await receive(*result);
+            if (status != PGRES_SINGLE_TUPLE) terminal = true;
+          } catch (...) {
+            failure = std::current_exception();
           }
         }
+        if (failure && !keep) std::rethrow_exception(failure);
       }
-      if (!terminal) throw Error({});
+      if (!failure && !terminal) throw Error({});
     } catch (...) {
       // Never return an unread, cancelled or failed connection to the pool.
       // Closing avoids synchronous PQcancel/PQexec rollback or hidden retries.
       connection_.reset();
+      if (failure) std::rethrow_exception(failure);
       throw;
     }
+    if (failure) std::rethrow_exception(failure);
   }
 
  private:

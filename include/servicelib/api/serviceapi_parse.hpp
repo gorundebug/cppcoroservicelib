@@ -74,7 +74,9 @@ inline constexpr std::array kTransformationTypeMap{
     std::pair{"When"sv, TransformationType::kWhen},
     std::pair{"SubStream"sv, TransformationType::kSubStream},
     std::pair{"Query"sv, TransformationType::kQuery},
-    std::pair{"Convert"sv, TransformationType::kConvert}};
+    std::pair{"Convert"sv, TransformationType::kConvert},
+    std::pair{"Transaction"sv, TransformationType::kTransaction},
+    std::pair{"Statement"sv, TransformationType::kStatement}};
 
 inline TransformationType Parse(const config::YamlValue& value,
                          config::TypeTag<TransformationType>) {

@@ -59,6 +59,16 @@ struct SubStreamConfig {
   const PropertiesReader& Properties() const { return properties; }
 };
 
+// A callable entry like a SubStream, whose body runs inside a transaction of its
+// endpoint. The source is the producer of its result.
+struct TransactionStreamConfig : SubStreamConfig {
+  int idEndpoint{};
+
+  servicelib::api::TransformationType GetType() const noexcept {
+    return servicelib::api::TransformationType::kTransaction;
+  }
+};
+
 struct MapStreamConfig {
   int id{};
   std::string name;
@@ -385,6 +395,26 @@ struct QueryStreamConfig {
   const PropertiesReader& Properties() const { return properties; }
 };
 
+// One operation on the connection of the current transaction. It has no endpoint.
+struct StatementStreamConfig {
+  int id{};
+  std::string name;
+  std::string pipeline;
+  std::string component;
+  int idService{};
+  int idSource{};
+  double xPos{};
+  double yPos{};
+  std::string queryOperation;
+  std::string valueType;
+  PropertiesReader properties;
+
+  servicelib::api::TransformationType GetType() const noexcept {
+    return servicelib::api::TransformationType::kStatement;
+  }
+  const PropertiesReader& Properties() const { return properties; }
+};
+
 struct CycleLinkStreamConfig {
   int id{};
   std::string name;
@@ -433,6 +463,8 @@ class StreamConfigRef {
   using Variant =
       std::variant<std::reference_wrapper<const InputStreamConfig>,
                    std::reference_wrapper<const SubStreamConfig>,
+                   std::reference_wrapper<const TransactionStreamConfig>,
+                   std::reference_wrapper<const StatementStreamConfig>,
                    std::reference_wrapper<const MapStreamConfig>,
                    std::reference_wrapper<const FilterStreamConfig>,
                    std::reference_wrapper<const JoinStreamConfig>,
@@ -464,6 +496,8 @@ class StreamConfigRef {
  public:
   StreamConfigRef(const InputStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const SubStreamConfig& v) : value_(std::cref(v)) {}
+  StreamConfigRef(const TransactionStreamConfig& v) : value_(std::cref(v)) {}
+  StreamConfigRef(const StatementStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const MapStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const FilterStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const JoinStreamConfig& v) : value_(std::cref(v)) {}
@@ -573,9 +607,8 @@ inline InputStreamConfig Parse(const YamlValue& value,
   return result;
 }
 
-inline SubStreamConfig Parse(const YamlValue& value,
-                               TypeTag<SubStreamConfig>) {
-  SubStreamConfig result;
+namespace detail {
+inline void ParseEntry(const YamlValue& value, SubStreamConfig& result) {
   result.id = value["id"].As<int>(0);
   result.name = value["name"].As<std::string>("");
   result.pipeline = value["pipeline"].As<std::string>("");
@@ -585,10 +618,28 @@ inline SubStreamConfig Parse(const YamlValue& value,
   result.xPos = value["xPos"].As<double>(0.0);
   result.yPos = value["yPos"].As<double>(0.0);
   result.valueType = value["valueType"].As<std::string>("");
+}
+}  // namespace detail
+
+inline SubStreamConfig Parse(const YamlValue& value, TypeTag<SubStreamConfig>) {
+  SubStreamConfig result;
+  detail::ParseEntry(value, result);
   detail::ParseRemainingProperties(
       value,
       {"id", "name", "pipeline", "component", "idService", "idSource", "xPos", "yPos",
        "valueType"},
+      result.properties);
+  return result;
+}
+
+inline TransactionStreamConfig Parse(const YamlValue& value, TypeTag<TransactionStreamConfig>) {
+  TransactionStreamConfig result;
+  detail::ParseEntry(value, result);
+  result.idEndpoint = value["idEndpoint"].As<int>(0);
+  detail::ParseRemainingProperties(
+      value,
+      {"id", "name", "pipeline", "component", "idService", "idSource", "xPos", "yPos",
+       "valueType", "idEndpoint"},
       result.properties);
   return result;
 }
@@ -916,6 +967,26 @@ inline QueryStreamConfig Parse(const YamlValue& value,
       value,
       {"id", "name", "pipeline", "component", "idService", "idSource", "xPos", "yPos", "idEndpoint",
        "valueType"},
+      result.properties);
+  return result;
+}
+
+inline StatementStreamConfig Parse(const YamlValue& value, TypeTag<StatementStreamConfig>) {
+  StatementStreamConfig result;
+  result.id = value["id"].As<int>(0);
+  result.name = value["name"].As<std::string>("");
+  result.pipeline = value["pipeline"].As<std::string>("");
+  result.component = value["component"].As<std::string>("");
+  result.idService = value["idService"].As<int>(0);
+  result.idSource = value["idSource"].As<int>(0);
+  result.xPos = value["xPos"].As<double>(0.0);
+  result.yPos = value["yPos"].As<double>(0.0);
+  result.queryOperation = value["queryOperation"].As<std::string>("");
+  result.valueType = value["valueType"].As<std::string>("");
+  detail::ParseRemainingProperties(
+      value,
+      {"id", "name", "pipeline", "component", "idService", "idSource", "xPos", "yPos",
+       "queryOperation", "valueType"},
       result.properties);
   return result;
 }

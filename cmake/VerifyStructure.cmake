@@ -21,6 +21,7 @@ set(_omitted_userver_boundaries
     datasink/kafka/userver.hpp
     datasink/nats/userver.hpp
     datasource/detail/request_admission.hpp
+    datasource/detail/wait_for_result.hpp
     datasource/grpc/userver.hpp
     datasource/http/userver.hpp
     datasource/kafka/userver.hpp

@@ -55,6 +55,16 @@ else
   )
 fi
 
+# Set by scripts/test-postgresql.sh.
+if [[ -n "${CPPCORO_POSTGRES_NETWORK:-}" ]]; then
+  docker_run_args+=(
+    --network "$CPPCORO_POSTGRES_NETWORK"
+    -e CPPCOROSERVICELIB_ENABLE_POSTGRESQL=True
+    -e SA_QUERY_DISPOSABLE=1
+    -e SA_QUERY_POSTGRES_DSN=postgresql://postgres:test@postgres:5432/postgres
+  )
+fi
+
 docker build \
   "${docker_build_args[@]}" \
   -f "$root/Dockerfile.cmake" \

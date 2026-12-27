@@ -51,6 +51,33 @@ TEST(QueryConfig, PostgreSQLZeroTimeoutsAndNegativeOverrides) {
   EXPECT_THROW(connector.Validate(), std::invalid_argument);
 }
 
+TEST(QueryConfig, TransactionOptions) {
+  auto endpoint = FromString("queryOperation: Transaction\nisolationLevel: RepeatableRead\nreadOnly: true\n").As<QueryEndpointConfig>();
+  EXPECT_NO_THROW(endpoint.Validate());
+  EXPECT_EQ(endpoint.isolationLevel, TransactionIsolationLevel::kRepeatableRead);
+  EXPECT_TRUE(endpoint.readOnly);
+  EXPECT_FALSE(endpoint.Properties().Has("isolationLevel"));
+  endpoint.queryOperation = "Rows";
+  EXPECT_THROW(endpoint.Validate(), std::invalid_argument);
+  endpoint = FromString("queryOperation: Transaction\n").As<QueryEndpointConfig>();
+  EXPECT_FALSE(endpoint.isolationLevel);
+  EXPECT_FALSE(endpoint.readOnly);
+  EXPECT_ANY_THROW(FromString("queryOperation: Transaction\nisolationLevel: Snapshot\n").As<QueryEndpointConfig>());
+}
+
+TEST(QueryConfig, TransactionAndStatementStreams) {
+  const auto entry = FromString("id: 3\nname: Save\nidSource: 5\nidEndpoint: 7\nvalueType: Order\n").As<TransactionStreamConfig>();
+  EXPECT_EQ(entry.idEndpoint, 7);
+  EXPECT_EQ(entry.idSource, 5);
+  EXPECT_FALSE(entry.Properties().Has("idEndpoint"));
+  EXPECT_EQ(StreamConfigRef(entry).GetType(), servicelib::api::TransformationType::kTransaction);
+  const auto statement = FromString("id: 4\nname: Insert\nqueryOperation: Execute\nnote: custom\n").As<StatementStreamConfig>();
+  EXPECT_EQ(statement.queryOperation, "Execute");
+  EXPECT_TRUE(statement.Properties().Has("note"));
+  EXPECT_FALSE(statement.Properties().Has("queryOperation"));
+  EXPECT_EQ(StreamConfigRef(statement).GetType(), servicelib::api::TransformationType::kStatement);
+}
+
 TEST(QueryConfig, QueryDefaultsAndExplicitDisable) {
   auto endpoint = FromString("id: 1\nidDataConnector: 7\nqueryOperation: Rows\n").As<QueryEndpointConfig>();
   EXPECT_TRUE(endpoint.enabled);

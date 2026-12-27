@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <servicelib/runtime/environment/environment.hpp>
 #include <servicelib/runtime/common.hpp>
+#include <servicelib/runtime/query.hpp>
 
 namespace servicelib::dataquery {
 // Independent Query telemetry; configured identities only, no payload labels.
@@ -23,14 +24,14 @@ class EndpointMetrics final {
     if (!query) throw std::invalid_argument("Query metrics require a Query endpoint");
     const auto connector = config->GetDataConnectorByID(query->idDataConnector);
     if (!connector) throw std::invalid_argument("Query metrics require a connector");
-    scope_ = metrics.scope("dataquery_endpoint", {{"connector", connector->GetName()},
+    open(metrics, "dataquery_endpoint", {{"connector", connector->GetName()},
         {"endpoint", query->name}, {"operation", query->queryOperation}});
-    requests_ = scope_->counter("requests_total", "Admitted Query endpoint requests");
-    results_ = scope_->counter("results_total", "Query result collector emissions, including application completion");
-    errors_ = scope_->counter("failures_total", "Failed Query endpoint requests", {{"outcome", "error"}});
-    cancellations_ = scope_->counter("failures_total", "Failed Query endpoint requests", {{"outcome", "cancelled"}});
-    active_ = scope_->gauge("active_requests", "Active Query endpoint requests through EndRequest");
-    duration_ = scope_->histogram("request_duration_seconds", "Query request duration through EndRequest in seconds");
+  }
+  // A Statement has no endpoint: the stream labels it.
+  template <typename T, typename R, typename E>
+  static EndpointMetrics forStream(const QueryEndpointStream<T, R, E>& stream) {
+    if (stream.endpointId()) return EndpointMetrics(stream.environment(), stream.endpointId());
+    return EndpointMetrics(stream.environment(), Statement{stream.streamConfigId()});
   }
   [[nodiscard]] bool enabled() const noexcept { return bool(scope_); }
   void result() noexcept { if (scope_) observe([&] { results_->inc(); }); }
@@ -61,6 +62,25 @@ class EndpointMetrics final {
     Clock::time_point started_{};
   };
  private:
+  struct Statement final { std::size_t id; };
+  EndpointMetrics(IRuntimeEnvironment& environment, Statement stream) {
+    auto& metrics = environment.getMetrics();
+    if (!metrics.enabled()) return;
+    const auto config = environment.getRuntimeConfigSnapshot()->GetStreamConfigByID(static_cast<int>(stream.id));
+    const auto* statement = config ? config->As<config::StatementStreamConfig>() : nullptr;
+    if (!statement) throw std::invalid_argument("Statement metrics require a Statement stream");
+    open(metrics, "dataquery_statement",
+        {{"statement", statement->name}, {"operation", statement->queryOperation}});
+  }
+  void open(metrics::Metrics& metrics, const std::string& name, const metrics::Labels& labels) {
+    scope_ = metrics.scope(name, labels);
+    requests_ = scope_->counter("requests_total", "Admitted Query endpoint requests");
+    results_ = scope_->counter("results_total", "Query result collector emissions, including application completion");
+    errors_ = scope_->counter("failures_total", "Failed Query endpoint requests", {{"outcome", "error"}});
+    cancellations_ = scope_->counter("failures_total", "Failed Query endpoint requests", {{"outcome", "cancelled"}});
+    active_ = scope_->gauge("active_requests", "Active Query endpoint requests through EndRequest");
+    duration_ = scope_->histogram("request_duration_seconds", "Query request duration through EndRequest in seconds");
+  }
   template<class F> static void observe(F&& action) noexcept { try { action(); } catch (...) {} }
   std::unique_ptr<metrics::MetricsScope> scope_;
   std::unique_ptr<metrics::Int64Counter> requests_, results_, errors_, cancellations_;

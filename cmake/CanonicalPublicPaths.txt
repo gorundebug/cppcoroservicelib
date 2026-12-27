@@ -5,11 +5,13 @@ dataquery/endpoint.hpp
 dataquery/metrics.hpp
 dataquery/postgres/README.md
 dataquery/postgres/operations.hpp
+dataquery/postgres/transaction.hpp
 dataquery/request_task.hpp
 dataquery/s3/README.md
 dataquery/s3/connector.hpp
 dataquery/s3/list_page.hpp
 dataquery/s3/operations.hpp
+dataquery/transaction.hpp
 datasink/grpc/bidistreaming.hpp
 datasink/grpc/clientstreaming.hpp
 datasink/grpc/common.hpp
@@ -26,6 +28,8 @@ datasource/cron/libcron.hpp
 datasource/cron/local_interval.hpp
 datasource/detail/request_admission.hpp
 datasource/detail/result_context.hpp
+datasource/detail/wait_for_result.hpp
+datasource/detail/waiting_requests.hpp
 datasource/grpc/bidistreaming.hpp
 datasource/grpc/clientstreaming.hpp
 datasource/grpc/common.hpp
@@ -39,6 +43,7 @@ datasource/localsource/custom.hpp
 datasource/nats/detail/endpoint.hpp
 datasource/nats/userver.hpp
 datasource/pulsar/client.hpp
+operators/callable.inl
 operators/case.inl
 operators/cyclelink.inl
 operators/delay.inl
@@ -62,6 +67,7 @@ operators/sink.inl
 operators/split.inl
 operators/streamlink.inl
 operators/substream.inl
+operators/transaction.inl
 pulsar/client.hpp
 pulsar/lifecycle.hpp
 pulsar/wait.hpp
@@ -127,6 +133,7 @@ runtime/store/storage.hpp
 runtime/store/store.hpp
 runtime/stream.hpp
 runtime/stream_tracing.hpp
+runtime/substream_calls.hpp
 runtime/telemetry/telemetry.hpp
 runtime/telemetry/userver/log.hpp
 runtime/telemetry/userver/metrics.hpp
@@ -138,4 +145,5 @@ runtime/testlog/testlog.hpp
 runtime/testmetrics/testmetrics.hpp
 runtime/testtracing/testtracing.hpp
 runtime/topology.hpp
+runtime/transaction.hpp
 transformation/streams.hpp

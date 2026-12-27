@@ -180,12 +180,15 @@ struct CallGraph final : servicelib::config::IConfig {
   Entry price = MakeStream<Entry>(5, "Price", 6);
   Map priceStep = MakeStream<Map>(6, "Price Step", 5);
   Map recover = MakeStream<Map>(7, "Recover", -4);
+  servicelib::config::TransactionStreamConfig save =
+      MakeStream<servicelib::config::TransactionStreamConfig>(8, "Save", 9);
+  Map saveStep = MakeStream<Map>(9, "Save Step", 8);
   servicelib::config::HttpEndpointConfig createOrder{.id = 40, .name = "Create Order", .idDataConnector = 41};
   servicelib::config::HttpDataConnectorConfig connector{.id = 41, .name = "Orders API"};
 
   std::vector<const servicelib::config::ServiceConfig*> GetServices() const override { return {}; }
   std::vector<servicelib::config::StreamConfigRef> GetStreams() const override {
-    return {orders, decide, search, searchStep, price, priceStep, recover};
+    return {orders, decide, search, searchStep, price, priceStep, recover, save, saveStep};
   }
   std::vector<servicelib::config::DataConnectorConfigRef> GetDataConnectors() const override { return {connector}; }
   std::vector<servicelib::config::EndpointConfigRef> GetEndpoints() const override { return {createOrder}; }
@@ -236,6 +239,11 @@ TEST(SubStreamCalls, AreValidatedAgainstTheGraph) {
   fails({{searchStep, search}}, "cycle: Search -> Search");
   fails({{searchStep, price}, {priceStep, search}}, "cycle: Price -> Search -> Price");
   fails({{recover, search}}, "cycle: Search -> Search");
+  // A Transaction is called like a SubStream. Its endpoint function belongs to it.
+  const std::pair<int, std::string> save{8, "Save"}, saveStep{9, "Save Step"};
+  EXPECT_EQ(FinishCalls({{decide, save}, {save, search}, {saveStep, price}}), "");
+  fails({{saveStep, search}, {searchStep, save}}, "cycle: Search -> Save -> Search");
+  fails({{save, search}, {searchStep, save}}, "cycle: Search -> Save -> Search");
 }
 
 TEST(SubStreamCalls, NeedACallingStreamAndAnOpenGraph) {

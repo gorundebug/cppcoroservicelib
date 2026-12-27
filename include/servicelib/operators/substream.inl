@@ -13,6 +13,7 @@
 #include <boost/asio/this_coro.hpp>
 #include <boost/asio/cancellation_state.hpp>
 
+#include <servicelib/operators/callable.inl>
 #include <servicelib/runtime/common.hpp>
 #include <servicelib/runtime/detail/sync.hpp>
 #include <servicelib/runtime/detail/mutex.hpp>
@@ -79,44 +80,14 @@ class SubStreamCall final {
 }  // namespace detail
 
 template <typename T, typename R, typename Context>
-class SubStream final : public Stream<T, StreamConsumer<T>, Context>,
+class SubStream final : public CallableStream<T, R, Context, detail::SubStreamCall<R>>,
                         public ISubStream<T, R> {
-  using Base = Stream<T, StreamConsumer<T>, Context>;
   using Call = detail::SubStreamCall<R>;
-
-  class ResultLink final : public StreamConsumer<R>, public StreamBase {
-   public:
-    explicit ResultLink(const SubStream& entry) : key_(entry.key_) {
-      this->copySettings(entry);
-    }
-    [[nodiscard]] boost::asio::awaitable<void> consume(MessageContext context, Payload<R> value) override {
-      if (auto call = context.localValue(key_)) co_await call->deliver(value.get());
-    }
-    size_t getId() const noexcept override { return StreamBase::getId(); }
-    const std::string& getName() const noexcept override { return StreamBase::getName(); }
-   private:
-    bool hasConsumer() const noexcept override { return false; }
-    const StreamBase& getConsumer() const override { throw std::logic_error("SubStream result has no consumer"); }
-    StreamBase& getConsumer() override { throw std::logic_error("SubStream result has no consumer"); }
-    const StreamBase& getBase() const noexcept override { return *this; }
-    StreamBase& getBase() noexcept override { return *this; }
-    const std::string_view& getType() const override { return StreamBuilderContext::getType<decltype(*this)>(); }
-    std::string getCode() const override { return {}; }
-    size_t buildTopology(StreamBuilderContext& context, size_t id,
-                         StreamBuilderContext::TIdsList* ids, bool) override {
-      context.buildTopology(*this, id);
-      if (ids) ids->push_back(id);
-      if (getId() == 0) this->setId(id);
-      return id;
-    }
-    void verifyTopology(StreamVerifyContext& context) const override { context.verify(*this); }
-    void printTopology(TopologyPrinter& printer, std::unordered_set<size_t>& visited) const override {
-      if (visited.emplace(getId()).second) printer.printNode(printer.makeNode(*this));
-    }
-    ContextKey<Call> key_;
-  };
+  using Base = CallableStream<T, R, Context, Call>;
 
  public:
+  using Base::consume;
+
   static std::shared_ptr<SubStream> make(const config::SubStreamConfig& config,
                                         IRuntimeEnvironment& environment) {
     auto stream = std::shared_ptr<SubStream>(new SubStream(config, environment));
@@ -125,16 +96,11 @@ class SubStream final : public Stream<T, StreamConsumer<T>, Context>,
   }
   ~SubStream() override = default;
 
-  [[nodiscard]] boost::asio::awaitable<void> consume(MessageContext, Payload<T>) override {
-    throw std::logic_error("SubStream invocation requires a collector");
-    co_return;
-  }
-
   [[nodiscard]] boost::asio::awaitable<void> consume(MessageContext context, Payload<T> value,
                std::shared_ptr<SubStreamCollector<R>> collector) override {
     if (context.cancelled()) throw std::runtime_error("SubStream invocation cancelled");
     if (!collector) throw std::invalid_argument("SubStream collector is required");
-    if (!source_ || !this->hasConsumer()) throw std::logic_error("SubStream body or result source is missing");
+    this->checkBuilt();
     [[maybe_unused]] auto invocation = this->context().beginInputInvocation();
     auto call = std::make_shared<Call>(context, std::move(collector));
     struct Guard {
@@ -149,15 +115,9 @@ class SubStream final : public Stream<T, StreamConsumer<T>, Context>,
     for (const auto& token : context.externalStopTokens()) {
       if (token.stop_possible()) externalCancellations.push_back(std::make_unique<StopCallback>(token, cancel));
     }
-    auto bodyContext = context.withLocalValue(key_, call);
-    tracing::ActiveSpan span;
-    if (this->getStreamTracer() && tracing::SamplingEnabled(bodyContext)) {
-      span = tracing::StartStreamSpan(bodyContext, *this, "stream.substream");
-    }
     std::exception_ptr error;
     try {
-      co_await this->context().template consume<T>(
-          std::move(bodyContext), *this, *this->consumer(), std::move(value));
+      co_await this->invoke(context, std::move(value), call, "stream.substream");
       co_await call->wait(context);
     } catch (...) {
       error = std::current_exception();
@@ -170,34 +130,9 @@ class SubStream final : public Stream<T, StreamConsumer<T>, Context>,
     if (error) std::rethrow_exception(error);
   }
 
-  template <typename Consumer, typename SourceContext>
-  void setSource(Stream<R, Consumer, SourceContext>& source) {
-    if (source_) throw std::logic_error("SubStream result source is already set");
-    if (static_cast<const StreamBase*>(&source) == this) throw std::logic_error("SubStream cannot return itself");
-    if (source.getEnv() != this->getEnv()) throw std::logic_error("SubStream result source belongs to another service");
-    source.setConsumer(typename StreamBase::template unique_ptr<ResultLink>(new ResultLink(*this)));
-    source_ = &source;
-  }
-
- protected:
-  size_t buildTopology(StreamBuilderContext& context, size_t id,
-                       StreamBuilderContext::TIdsList*, bool skip) override {
-    context.buildTopology(*this, id);
-    return this->buildTopologyCommon(context, id, nullptr, skip);
-  }
-  void verifyTopology(StreamVerifyContext& context) const override {
-    if (!source_ || !this->hasConsumer()) throw std::logic_error("SubStream body or result source is missing");
-    Base::verifyTopology(context);
-  }
-
  private:
-  SubStream(const config::SubStreamConfig& config, IRuntimeEnvironment& environment) {
-    this->setConfigIdentity(config);
-    this->setEnv(&environment);
-    this->resolveDefaultSerde();
-  }
-  ContextKey<Call> key_;
-  StreamBase* source_{};
+  SubStream(const config::SubStreamConfig& config, IRuntimeEnvironment& environment)
+      : Base("SubStream", config, environment) {}
 };
 
 template <typename T, typename R, typename Context>

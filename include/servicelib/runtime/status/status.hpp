@@ -66,6 +66,10 @@ inline std::string_view TransformationName(
       return "INPUT";
     case api::TransformationType::kSubStream:
       return "SUBSTREAM";
+    case api::TransformationType::kTransaction:
+      return "TRANSACTION";
+    case api::TransformationType::kStatement:
+      return "STATEMENT";
     case api::TransformationType::kConvert:
       return "CONVERT";
     case api::TransformationType::kMap:
@@ -251,10 +255,23 @@ inline std::string_view IconPath(api::TransformationType type) noexcept {
       "0 8,19A1,1 0 0,0 7,18M7,4A1,1 0 0,0 6,5A1,1 0 0,0 7,6A1,"
       "1 0 0,0 8,5A1,1 0 0,0 7,4M17,6A1,1 0 0,0 16,7A1,1 0 0,0 "
       "17,8A1,1 0 0,0 18,7A1,1 0 0,0 17,6Z";
+  constexpr std::string_view kDatabaseLock =
+      "M11,3C15.42,3 19,4.79 19,7C19,9.21 15.42,11 11,11C6.58,11 3,"
+      "9.21 3,7C3,4.79 6.58,3 11,3M19,12.03C17.11,12.24 15.57,13.62"
+      " 15.13,15.43C13.92,15.79 12.5,16 11,16C6.58,16 3,14.21 3,12V"
+      "9C3,11.21 6.58,13 11,13C15.42,13 19,11.21 19,9V12.03M14,17.7"
+      "1V20.71C13.07,20.9 12.06,21 11,21C6.58,21 3,19.21 3,17V14C3,"
+      "16.21 6.58,18 11,18C12.06,18 13.07,17.9 14,17.71M19.5,14A2.5"
+      ",2.5 0 0,1 22,16.5V17A1,1 0 0,1 23,18V22A1,1 0 0,1 22,23H17A"
+      "1,1 0 0,1 16,22V18A1,1 0 0,1 17,17V16.5A2.5,2.5 0 0,1 19.5,1"
+      "4M19.5,15A1.5,1.5 0 0,0 18,16.5V17H21V16.5A1.5,1.5 0 0,0 19."
+      "5,15Z";
 
   switch (type) {
     case api::TransformationType::kInput:
       return kDatabaseArrowRight;
+    case api::TransformationType::kTransaction:
+      return kDatabaseLock;
     case api::TransformationType::kConvert:
     case api::TransformationType::kMap:
       return kArrowLeftRight;
@@ -278,6 +295,7 @@ inline std::string_view IconPath(api::TransformationType type) noexcept {
     case api::TransformationType::kCase:
       return kSourceFork;
     case api::TransformationType::kQuery:
+    case api::TransformationType::kStatement:
     case api::TransformationType::kSink:
       return kDatabaseArrowLeft;
     case api::TransformationType::kCycleLink:
@@ -637,6 +655,7 @@ inline int StreamEndpointId(const config::StreamConfigRef& stream) {
   if (const auto* input = stream.As<config::InputStreamConfig>()) return input->idEndpoint;
   if (const auto* sink = stream.As<config::SinkStreamConfig>()) return sink->idEndpoint;
   if (const auto* query = stream.As<config::QueryStreamConfig>()) return query->idEndpoint;
+  if (const auto* entry = stream.As<config::TransactionStreamConfig>()) return entry->idEndpoint;
   return 0;
 }
 
@@ -690,6 +709,8 @@ inline std::string MakeGraphYaml(const config::RuntimeConfig& runtime,
     if (const auto* query = stream.As<config::QueryStreamConfig>()) {
       out << "    idEndpoint: " << query->idEndpoint << "\n";
       out << "    valueType: " << YamlString(query->valueType) << "\n";
+    } else if (const auto* entry = stream.As<config::TransactionStreamConfig>()) {
+      out << "    idEndpoint: " << entry->idEndpoint << "\n";
     } else if (const int idEndpoint = StreamEndpointId(stream); endpointCalls.contains(idEndpoint)) {
       out << "    idEndpoint: " << idEndpoint << "\n";
     }
@@ -703,8 +724,8 @@ inline std::string MakeGraphYaml(const config::RuntimeConfig& runtime,
       AppendIdsYaml(out, "idCalls", found->second);
     }
   }
-  // Export only the endpoints of Query streams and of functions that call
-  // SubStreams. The explicit field list deliberately excludes DSNs and
+  // Export only the endpoints of Query and Transaction streams and of functions
+  // that call SubStreams. The explicit field list deliberately excludes DSNs and
   // arbitrary application properties.
   std::vector<int> endpoints;
   std::vector<int> queryConnectors;
@@ -712,7 +733,8 @@ inline std::string MakeGraphYaml(const config::RuntimeConfig& runtime,
   std::unordered_set<int> seenConnectors;
   for (const auto& stream : config.GetStreams()) {
     const int idEndpoint = StreamEndpointId(stream);
-    if (!stream.As<config::QueryStreamConfig>() && !endpointCalls.contains(idEndpoint)) continue;
+    if (!stream.As<config::QueryStreamConfig>() && !stream.As<config::TransactionStreamConfig>() &&
+        !endpointCalls.contains(idEndpoint)) continue;
     if (seenEndpoints.insert(idEndpoint).second) endpoints.push_back(idEndpoint);
   }
   if (!endpoints.empty()) out << "endpoints:\n";

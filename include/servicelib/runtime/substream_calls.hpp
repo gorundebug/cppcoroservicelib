@@ -15,8 +15,8 @@
 
 namespace servicelib {
 
-// Identifies a callable SubStream. The accessors of a generated service return
-// values that implement it.
+// Identifies a callable SubStream or Transaction. The accessors of a generated
+// service return values that implement it.
 class ISubStreamEntry {
  public:
   virtual ~ISubStreamEntry() = default;
@@ -75,9 +75,9 @@ class SubStreamCalls final {
                            call.entry.name + "\" is not in the graph");
       }
       const auto entry = graph.types.find(call.entry.id);
-      if (entry == graph.types.end() || entry->second != api::TransformationType::kSubStream) {
+      if (entry == graph.types.end() || !isEntry(entry->second)) {
         failures.push_back("stream \"" + call.caller.name + "\" calls \"" + call.entry.name +
-                           "\", which is not a SubStream of this graph");
+                           "\", which is not a SubStream or a Transaction of this graph");
       }
     }
     if (failures.empty()) {
@@ -95,6 +95,11 @@ class SubStreamCalls final {
   }
 
  private:
+  // Streams that business code may call.
+  static bool isEntry(api::TransformationType type) noexcept {
+    return type == api::TransformationType::kSubStream || type == api::TransformationType::kTransaction;
+  }
+
   struct Graph final {
     Graph(const config::IConfig& config, int serviceId) {
       for (const auto& stream : config.GetStreams()) {
@@ -115,6 +120,10 @@ class SubStreamCalls final {
   // returns the result to the entry is not a call.
   std::vector<SubStreamCall::Stream> called(const Graph& graph, int entry) const {
     std::vector<SubStreamCall::Stream> result;
+    // The endpoint function of a Transaction runs as part of its call.
+    for (const auto& call : calls_) {
+      if (call.caller.id == entry) result.push_back(call.entry);
+    }
     std::unordered_set<int> visited;
     std::vector<int> pending;
     const auto follow = [&](int id) {
@@ -128,7 +137,7 @@ class SubStreamCalls final {
       pending.pop_back();
       if (!visited.insert(id).second) continue;
       const auto type = graph.types.at(id);
-      if (type == api::TransformationType::kSubStream || type == api::TransformationType::kInput) {
+      if (isEntry(type) || type == api::TransformationType::kInput) {
         continue;
       }
       for (const auto& call : calls_) {

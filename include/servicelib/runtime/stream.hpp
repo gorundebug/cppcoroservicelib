@@ -36,8 +36,8 @@ class Stream : public StreamBase, public virtual StreamConsumer<_Tp> {
   friend class Stream;
   template <typename, typename, typename, typename>
   friend class InputStream;
-  template <typename, typename, typename>
-  friend class SubStream;
+  template <typename, typename, typename, typename>
+  friend class CallableStream;
   template <typename, typename>
   friend class CycleLinkStream;
   template <typename>
@@ -428,6 +428,20 @@ class Stream : public StreamBase, public virtual StreamConsumer<_Tp> {
       -> Query<R, E, QueryFunction>& {
     return setConsumer(Query<R, E, QueryFunction>::make(
         cfg, this->serde_, this->env_, std::move(f)));
+  }
+
+  // A Query without an endpoint: the transaction of the invocation selects the
+  // store.
+  template <typename R, typename E, typename QueryFunction, typename _FCtx>
+  auto statement(const servicelib::config::StatementStreamConfig& cfg,
+                 const StreamType<R>& result, const StreamType<E>& error,
+                 StreamFunction<QueryFunction, _FCtx> f) -> Query<R, E, QueryFunction>& {
+    servicelib::config::QueryStreamConfig query;
+    query.id = cfg.id;
+    query.name = cfg.name;
+    query.pipeline = cfg.pipeline;
+    query.component = cfg.component;
+    return this->query(query, result, error, std::move(f));
   }
 
   // Go: MakeJoinStream (with config)

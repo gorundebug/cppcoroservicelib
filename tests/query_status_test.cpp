@@ -42,4 +42,47 @@ TEST(QueryStatus, PublishesEndpointOnceWithoutCredentialsOrApplicationProperties
   EXPECT_EQ(text.find("connectionString"), std::string::npos);
   EXPECT_EQ(config.connector.connectionString, "postgresql://user:private-secret@db/catalog");
 }
+
+struct TransactionConfig final : IConfig {
+  ServiceConfig service{.id = 1, .name = "Orders"};
+  TransactionStreamConfig entry;
+  StatementStreamConfig statement{.id = 3, .name = "Insert order", .idService = 1, .idSource = 2,
+                                  .queryOperation = "Execute", .valueType = "Order"};
+  PostgreSQLLibpqDataConnectorConfig connector{.id = 8, .name = "Database",
+      .connectionString = "postgresql://user:private-secret@db/orders"};
+  QueryEndpointConfig endpoint{.id = 7, .name = "Save options", .idDataConnector = 8,
+      .queryOperation = "Transaction", .isolationLevel = TransactionIsolationLevel::kSerializable};
+  TransactionConfig() {
+    entry.id = 2;
+    entry.name = "Save";
+    entry.idService = 1;
+    entry.idSource = 3;
+    entry.idEndpoint = 7;
+  }
+  std::vector<const ServiceConfig*> GetServices() const override { return {&service}; }
+  std::vector<StreamConfigRef> GetStreams() const override { return {entry, statement}; }
+  std::vector<DataConnectorConfigRef> GetDataConnectors() const override { return {connector}; }
+  std::vector<EndpointConfigRef> GetEndpoints() const override { return {endpoint}; }
+  std::vector<const PoolConfig*> GetPools() const override { return {}; }
+  std::vector<const LinkConfig*> GetLinks() const override { return {}; }
+  std::vector<const ModuleConfig*> GetModules() const override { return {}; }
+  std::vector<const TypeConfig*> GetTypes() const override { return {}; }
+};
+
+TEST(QueryStatus, PublishesTransactionWithItsEndpoint) {
+  const TransactionConfig config;
+  const RuntimeConfig runtime(config);
+  const auto text = servicelib::status::MakeGraphYaml(runtime);
+  const auto yaml = YAML::Load(text);
+  EXPECT_EQ(yaml["streams"][0]["type"].as<std::string>(), "TRANSACTION");
+  EXPECT_EQ(yaml["streams"][0]["idEndpoint"].as<int>(), 7);
+  EXPECT_EQ(yaml["streams"][1]["type"].as<std::string>(), "STATEMENT");
+  ASSERT_EQ(yaml["endpoints"].size(), 1);
+  EXPECT_EQ(yaml["endpoints"][0]["queryOperation"].as<std::string>(), "Transaction");
+  EXPECT_EQ(yaml["dataConnectors"].size(), 1);
+  EXPECT_EQ(text.find("private-secret"), std::string::npos);
+  using servicelib::api::TransformationType;
+  EXPECT_NE(servicelib::status::IconPath(TransformationType::kTransaction),
+            servicelib::status::IconPath(TransformationType::kStatement));
+}
 }  // namespace

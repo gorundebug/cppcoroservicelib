@@ -39,18 +39,21 @@ class Pool final {
     Lease& operator=(const Lease&) = delete;
     Lease(Lease&& other) noexcept = default;
     Lease& operator=(Lease&& other) noexcept {
-      if (this != &other) { reset(); state_ = std::move(other.state_); connection_ = std::move(other.connection_); }
+      if (this != &other) { reset(); state_ = std::move(other.state_); connection_ = std::move(other.connection_); reused_ = other.reused_; }
       return *this;
     }
     ~Lease() { reset(); }
     Connection& connection() const { return *connection_; }
+    // The connection was idle in the pool and may have died there.
+    [[nodiscard]] bool reused() const noexcept { return reused_; }
     void reset() noexcept { if (auto state = std::move(state_)) state->release(std::move(connection_)); }
    private:
     friend class Pool;
     Lease(std::shared_ptr<State> state, std::unique_ptr<Connection> connection)
-        : state_(std::move(state)), connection_(std::move(connection)) {}
+        : state_(std::move(state)), connection_(std::move(connection)), reused_(connection_ != nullptr) {}
     std::shared_ptr<State> state_;
     std::unique_ptr<Connection> connection_;
+    bool reused_{};
   };
   Pool(std::string dsn, std::size_t capacity, std::chrono::milliseconds connectTimeout)
       : dsn_(std::move(dsn)), timeout_(connectTimeout), state_(std::make_shared<State>(capacity)) {

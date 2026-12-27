@@ -159,6 +159,45 @@ result values or graph error paths; runtime failures use exception conventions.
 Shared Join state, keys and pools keep their existing behavior. Temporal is not
 supported by C++/Boost.
 
+## Transaction
+
+`servicelib::ITransaction<T, R>` is called like a SubStream, but its body runs
+inside a transaction of its endpoint. Every Statement below it, and every Query of
+the same connector, uses the connection of that transaction; the graph does not
+pass it around. The collector decides how the call ends:
+
+```cpp
+#include <servicelib/runtime/transaction.hpp>
+
+using servicelib::TransactionDecision;
+co_await save->consume(context, order, std::make_shared<servicelib::TransactionCollectorFunc<Saved>>(
+    [](servicelib::MessageContext, const Saved& saved)
+        -> boost::asio::awaitable<TransactionDecision> {
+      co_return saved.failed ? TransactionDecision::kRollback : TransactionDecision::kCommit;
+    }));
+```
+
+The commit is executed after the collector and before `consume` completes, so
+reply to a client after `consume`. `kRollback` is a decision, not an error.
+`kContinue` waits for the next result; if the context ends without a decision, the
+transaction is rolled back and `consume` throws `std::system_error` with
+`std::errc::operation_canceled`. Lead a failed Statement through its error output to
+the result, otherwise nothing decides.
+
+Always pass the context that a function received: it carries the transaction. A
+deadline for one call is the context returned by `beginRequest` of the endpoint
+function; `operationTimeoutMs` of the connector limits each operation.
+
+Failures of the transaction itself derive from `TransactionError`; `cause()` is the
+original error. After `TransactionConflictError` the call can be repeated; after
+`TransactionOutcomeUnknownError` check the data first. A conflict found by a
+Statement is the cause of `TransactionAbortedError`. The SDK repeats nothing by
+itself, except BEGIN on a pooled connection that has died. A call inside another
+transaction of the same connector joins it. Without an isolation level in the model
+the default of the database applies.
+
+`make test-postgresql` checks all this on a disposable PostgreSQL.
+
 ## Shared coroutine HTTP/gRPC runtime (Linux)
 
 `servicelib::async::CoroRuntime` in `runtime/detail/coro_runtime.hpp` is the
