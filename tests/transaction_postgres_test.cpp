@@ -273,6 +273,29 @@ TEST_F(TransactionPostgres, QueriesOfTheSameConnectorJoin) {
   }());
 }
 
+TEST_F(TransactionPostgres, QueryReplacesConnectionsThatDiedInThePool) {
+  run([]() -> Task<> {
+    Database database({{.name = "Save"}}, 3);
+    co_await database.start();
+    auto write = database.graph.query(Sql(kInsert), pg::Execute(database.pool, 0ms));
+    auto rows = database.graph.query(Sql("SELECT value FROM items"), pg::Rows(database.pool, 0ms));
+    for (int round = 0; round < 2; ++round) {
+      co_await database.checkClean();  // Opens every connection.
+      co_await database.select(
+          "SELECT pg_terminate_backend(pid)::int FROM pg_stat_activity "
+          "WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()");
+      co_await sleepFor(50ms);
+      if (round == 0) co_await write->run({}, 1);
+      else co_await rows->run({}, 0);
+    }
+    EXPECT_TRUE(write->errors().empty());
+    EXPECT_TRUE(rows->errors().empty());
+    EXPECT_EQ(rows->values(), Values{1});
+    EXPECT_EQ(co_await database.items(), Values{1});
+    co_await database.checkClean();
+  }());
+}
+
 TEST_F(TransactionPostgres, NestedCalls) {
   run([]() -> Task<> {
     for (const auto decision : {kCommit, kRollback}) {

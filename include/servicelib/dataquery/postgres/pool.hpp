@@ -89,6 +89,8 @@ class Pool final {
         }
       }
       if (reserved) {
+        // It may have died in the pool; nothing has been sent on it yet.
+        if (connection && !connection->alive()) connection.reset();
         Lease lease(state_, std::move(connection));
         if (!lease.connection_) lease.connection_ = co_await connect(context, dsn_, timeout_);
         if (context.cancelled()) throw std::system_error(std::make_error_code(std::errc::operation_canceled), "PostgreSQL pool acquisition cancelled");

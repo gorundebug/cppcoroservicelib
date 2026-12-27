@@ -60,6 +60,13 @@ class Connection final {
            PQtransactionStatus(connection_.get()) == PQTRANS_IDLE;
   }
 
+  // Reads what an idle connection has received, without waiting. A closed one
+  // reports it after its last message, hence the second reading.
+  [[nodiscard]] bool alive() noexcept {
+    return reusable() && PQconsumeInput(connection_.get()) && !PQisBusy(connection_.get()) &&
+           PQconsumeInput(connection_.get()) && reusable();
+  }
+
   [[nodiscard]] PGTransactionStatusType transactionStatus() const noexcept {
     return connection_ ? PQtransactionStatus(connection_.get()) : PQTRANS_UNKNOWN;
   }
