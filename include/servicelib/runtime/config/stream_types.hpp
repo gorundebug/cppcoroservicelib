@@ -415,6 +415,27 @@ struct StatementStreamConfig {
   const PropertiesReader& Properties() const { return properties; }
 };
 
+struct CallGroupStreamConfig {
+  int id{};
+  std::string name;
+  std::string pipeline;
+  std::string component;
+  int idService{};
+  int idSource{};
+  double xPos{};
+  double yPos{};
+  std::string callMode;
+  std::int64_t timeout{};
+  bool stopEarly{};
+  std::string valueType;
+  PropertiesReader properties;
+
+  servicelib::api::TransformationType GetType() const noexcept {
+    return servicelib::api::TransformationType::kCallGroup;
+  }
+  const PropertiesReader& Properties() const { return properties; }
+};
+
 struct CycleLinkStreamConfig {
   int id{};
   std::string name;
@@ -465,6 +486,7 @@ class StreamConfigRef {
                    std::reference_wrapper<const SubStreamConfig>,
                    std::reference_wrapper<const TransactionStreamConfig>,
                    std::reference_wrapper<const StatementStreamConfig>,
+                   std::reference_wrapper<const CallGroupStreamConfig>,
                    std::reference_wrapper<const MapStreamConfig>,
                    std::reference_wrapper<const FilterStreamConfig>,
                    std::reference_wrapper<const JoinStreamConfig>,
@@ -498,6 +520,7 @@ class StreamConfigRef {
   StreamConfigRef(const SubStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const TransactionStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const StatementStreamConfig& v) : value_(std::cref(v)) {}
+  StreamConfigRef(const CallGroupStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const MapStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const FilterStreamConfig& v) : value_(std::cref(v)) {}
   StreamConfigRef(const JoinStreamConfig& v) : value_(std::cref(v)) {}
@@ -987,6 +1010,28 @@ inline StatementStreamConfig Parse(const YamlValue& value, TypeTag<StatementStre
       value,
       {"id", "name", "pipeline", "component", "idService", "idSource", "xPos", "yPos",
        "queryOperation", "valueType"},
+      result.properties);
+  return result;
+}
+
+inline CallGroupStreamConfig Parse(const YamlValue& value, TypeTag<CallGroupStreamConfig>) {
+  CallGroupStreamConfig result;
+  result.id = value["id"].As<int>(0);
+  result.name = value["name"].As<std::string>("");
+  result.pipeline = value["pipeline"].As<std::string>("");
+  result.component = value["component"].As<std::string>("");
+  result.idService = value["idService"].As<int>(0);
+  result.idSource = value["idSource"].As<int>(0);
+  result.xPos = value["xPos"].As<double>(0.0);
+  result.yPos = value["yPos"].As<double>(0.0);
+  result.callMode = value["callMode"].As<std::string>("");
+  result.timeout = value["timeout"].As<std::int64_t>(0);
+  result.stopEarly = value["stopEarly"].As<bool>(false);
+  result.valueType = value["valueType"].As<std::string>("");
+  detail::ParseRemainingProperties(
+      value,
+      {"id", "name", "pipeline", "component", "idService", "idSource", "xPos", "yPos",
+       "callMode", "timeout", "stopEarly", "valueType"},
       result.properties);
   return result;
 }

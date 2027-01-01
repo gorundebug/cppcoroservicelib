@@ -50,6 +50,7 @@ enum class TransformationType {
   kConvert = 20,  // Convert
   kTransaction = 21,  // Transaction
   kStatement = 22,  // Statement
+  kCallGroup = 23,  // CallGroup
 };
 
 enum class JoinType {

@@ -501,3 +501,84 @@ TEST(SubStreamCall, ClosedInvocationReleasesCallbackAndIgnoresLateResults) {
   EXPECT_TRUE(weak.expired());
   EXPECT_EQ(received, 0);
 }
+
+namespace {
+struct GroupResults { CallResult<int> first; CallResult<int> second; };
+struct GroupFunction {
+  bool stopEarly{};
+  GroupResults outcome;
+  bool failDone{};
+  int doneCalls{};
+  bool done(MessageContext, const int&, const GroupResults& results) {
+    ++doneCalls;
+    if (failDone) throw std::runtime_error("CallGroup done failed");
+    return stopEarly && results.first.ok();
+  }
+  template <typename Output>
+  awaitable<void> results(MessageContext context, const int& value, const GroupResults& results, Output&& out) {
+    EXPECT_FALSE(context.deadline());
+    outcome = results;
+    co_await out.out(context, value);
+  }
+};
+struct GroupHandle final : ISubStreamHandle<int, int> {
+  std::shared_ptr<App::Entry> target;
+  config::SubStreamConfig cfg;
+  explicit GroupHandle(std::shared_ptr<App::Entry> value) : target(std::move(value)) {
+    cfg.id = static_cast<int>(target->getConfigId()); cfg.name = target->getName();
+  }
+  const config::SubStreamConfig& getConfig() const override { return cfg; }
+  awaitable<void> consume(MessageContext context, Payload<int> value, std::shared_ptr<SubStreamCollector<int>> collector) override {
+    co_await target->consume(std::move(context), std::move(value), std::move(collector));
+  }
+};
+
+TEST(CallGroup, SequentialParallelResultsAndEarlyStop) {
+  for (int iteration = 0; iteration < 4; ++iteration) {
+    const bool stop = iteration == 1;
+    const bool parallel = iteration >= 2;
+    const bool failDone = iteration == 3;
+    App app;
+    app.init();
+    const auto member = [&](int id) -> std::shared_ptr<ISubStreamHandle<int, int>> {
+      config::SubStreamConfig cfg; cfg.id = id; cfg.name = "member";
+      auto entry = makeSubStream<int, int, App>(cfg, app);
+      config::MapStreamConfig map; map.id = id + 1; map.name = "result";
+      auto& body = entry->map(map, StreamType<int>{}, StreamFunction(Work{&app.function}));
+      entry->setSource(body);
+      return std::make_shared<GroupHandle>(entry);
+    };
+    auto a = member(201), b = member(203);
+    config::SubStreamConfig entryConfig; entryConfig.id = 205; entryConfig.name = "entry";
+    auto entry = makeSubStream<int, int, App>(entryConfig, app);
+    config::CallGroupStreamConfig cfg; cfg.id = 206; cfg.name = "group"; cfg.callMode = parallel ? "Parallel" : "Sequential"; cfg.timeout = 1000; cfg.stopEarly = stop || failDone;
+    GroupFunction function{stop, {}, failDone};
+    auto& group = entry->callGroup(cfg, StreamType<int>{}, std::ref(function), std::vector{
+      makeGroupCall<int, GroupResults>(a, [](auto, const int& value) -> awaitable<int> { co_return value; }, &GroupResults::first),
+      parallel ? makeGroupCall<int, GroupResults>(b, [](auto, const int& value) -> awaitable<int> { co_return value + 1; }, &GroupResults::second)
+               : makeOrderedGroupCall<int, GroupResults>(b, [](auto, const int& value, const GroupResults& done) -> awaitable<int> { co_return value + *done.first.value; }, &GroupResults::second)
+    });
+    entry->setSource(group);
+    app.prepare();
+    if (failDone) {
+      EXPECT_THROW(run(entry->consume({}, Payload<int>::make(5), collect([](auto, int) {
+        ADD_FAILURE() << "Results must not run when done throws";
+        return true;
+      }))), std::runtime_error);
+      EXPECT_EQ(function.doneCalls, 2);
+      continue;
+    }
+    run(entry->consume({}, Payload<int>::make(5), collect([](auto, int value) { EXPECT_EQ(value, 5); return true; })));
+    ASSERT_TRUE(function.outcome.first.ok());
+    EXPECT_EQ(function.outcome.first.value, 10);
+    if (stop) {
+      ASSERT_TRUE(function.outcome.second.err);
+      try { std::rethrow_exception(function.outcome.second.err); }
+      catch (const CallError& error) { EXPECT_EQ(error.kind, CallErrorKind::NotStarted); }
+    } else {
+      EXPECT_TRUE(function.outcome.second.ok());
+      EXPECT_EQ(function.outcome.second.value, parallel ? 12 : 30);
+    }
+  }
+}
+}  // namespace

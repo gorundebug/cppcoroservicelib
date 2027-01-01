@@ -70,6 +70,8 @@ inline std::string_view TransformationName(
       return "TRANSACTION";
     case api::TransformationType::kStatement:
       return "STATEMENT";
+    case api::TransformationType::kCallGroup:
+      return "CALLGROUP";
     case api::TransformationType::kConvert:
       return "CONVERT";
     case api::TransformationType::kMap:
@@ -290,6 +292,8 @@ inline std::string_view IconPath(api::TransformationType type) noexcept {
       return kKey;
     case api::TransformationType::kMerge:
       return kMerge;
+    case api::TransformationType::kCallGroup:
+      return "M3,3H9V7H3V3M15,10H21V14H15V10M15,17H21V21H15V17M13,13H7V18H13V20H7L5,20V9H7V11H13V13Z";
     case api::TransformationType::kSplit:
       return kCallSplit;
     case api::TransformationType::kCase:
@@ -705,6 +709,12 @@ inline std::string MakeGraphYaml(const config::RuntimeConfig& runtime,
           break;
         }
       }
+    }
+    if (const auto* group = stream.As<config::CallGroupStreamConfig>()) {
+      out << "    callMode: " << YamlString(group->callMode) << "\n"
+          << "    timeout: " << group->timeout << "\n"
+          << "    stopEarly: " << (group->stopEarly ? "true" : "false") << "\n"
+          << "    valueType: " << YamlString(group->valueType) << "\n";
     }
     if (const auto* query = stream.As<config::QueryStreamConfig>()) {
       out << "    idEndpoint: " << query->idEndpoint << "\n";
