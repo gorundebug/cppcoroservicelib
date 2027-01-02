@@ -71,13 +71,15 @@ class CallGroupContext final {
   MessageContext context;
   void stop() { stopped_.store(true, std::memory_order_release); stop_.request_stop(); }
   [[nodiscard]] bool stopped() const noexcept { return stopped_.load(std::memory_order_acquire); }
-  [[nodiscard]] std::exception_ptr error() const {
+  // Tells why the group ended; empty while it runs. cause is the failure of a
+  // call that was running then: a SubStream reports any end as a cancellation.
+  [[nodiscard]] std::exception_ptr error(std::exception_ptr cause = {}) const {
     if (stopped())
-      return std::make_exception_ptr(CallError(CallErrorKind::Stopped, "call group was stopped by its function"));
+      return std::make_exception_ptr(CallError(CallErrorKind::Stopped, "call group was stopped by its function", std::move(cause)));
     if (context.deadline() && *context.deadline() <= std::chrono::steady_clock::now())
-      return std::make_exception_ptr(CallError(CallErrorKind::DeadlineExceeded, "call group deadline exceeded"));
+      return std::make_exception_ptr(CallError(CallErrorKind::DeadlineExceeded, "call group deadline exceeded", std::move(cause)));
     if (context.cancelled())
-      return std::make_exception_ptr(CallError(CallErrorKind::Cancelled, "request cancelled"));
+      return std::make_exception_ptr(CallError(CallErrorKind::Cancelled, "request cancelled", std::move(cause)));
     return {};
   }
 };
@@ -127,9 +129,8 @@ GroupCall<T, S> bindGroupCall(std::shared_ptr<ISubStreamHandle<A, V>> entry, Req
           outcome->err = {};
         } catch (const std::exception&) {
           auto failure = std::current_exception();
-          outcome->err = context.stopped()
-            ? std::make_exception_ptr(CallError(CallErrorKind::Stopped, "call group was stopped by its function", failure))
-            : std::move(failure);
+          outcome->err = context.error(failure);
+          if (!outcome->err) outcome->err = std::move(failure);
         }
       }
     }

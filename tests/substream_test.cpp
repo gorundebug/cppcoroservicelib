@@ -581,4 +581,46 @@ TEST(CallGroup, SequentialParallelResultsAndEarlyStop) {
     }
   }
 }
+
+TEST(CallGroup, RunningCallReportsWhyTheGroupEnded) {
+  for (int iteration = 0; iteration < 4; ++iteration) {
+    const bool stop = iteration % 2 == 1;
+    const bool parallel = iteration >= 2;
+    App app;
+    app.init();
+    std::function<awaitable<int>(MessageContext, int)> echo = [](MessageContext, int value) -> awaitable<int> {
+      // Later than the start of the other call, so that stopping finds it running.
+      boost::asio::steady_timer timer{co_await boost::asio::this_coro::executor, 10ms};
+      co_await timer.async_wait(boost::asio::use_awaitable);
+      co_return value;
+    };
+    std::function<awaitable<int>(MessageContext, int)> silent = [](MessageContext, int) -> awaitable<int> { co_return -1; };
+    const auto member = [&](int id, auto* function) -> std::shared_ptr<ISubStreamHandle<int, int>> {
+      config::SubStreamConfig cfg; cfg.id = id; cfg.name = "member";
+      auto entry = makeSubStream<int, int, App>(cfg, app);
+      config::MapStreamConfig map; map.id = id + 1; map.name = "result";
+      auto& body = entry->map(map, StreamType<int>{}, StreamFunction(Work{function}));
+      entry->setSource(body);
+      return std::make_shared<GroupHandle>(entry);
+    };
+    auto a = member(201, &echo), b = member(203, &silent);
+    config::SubStreamConfig entryConfig; entryConfig.id = 205; entryConfig.name = "entry";
+    auto entry = makeSubStream<int, int, App>(entryConfig, app);
+    config::CallGroupStreamConfig cfg; cfg.id = 206; cfg.name = "group"; cfg.callMode = parallel ? "Parallel" : "Sequential"; cfg.timeout = 50; cfg.stopEarly = stop;
+    GroupFunction function{stop, {}};
+    auto& group = entry->callGroup(cfg, StreamType<int>{}, std::ref(function), std::vector{
+      makeGroupCall<int, GroupResults>(a, [](auto, const int& value) -> awaitable<int> { co_return value; }, &GroupResults::first),
+      makeGroupCall<int, GroupResults>(b, [](auto, const int& value) -> awaitable<int> { co_return value; }, &GroupResults::second)
+    });
+    entry->setSource(group);
+    app.prepare();
+    run(entry->consume({}, Payload<int>::make(5), collect([](auto, int) { return true; })));
+    EXPECT_TRUE(function.outcome.first.ok());
+    ASSERT_TRUE(function.outcome.second.err);
+    const auto expected = !stop ? CallErrorKind::DeadlineExceeded : parallel ? CallErrorKind::Stopped : CallErrorKind::NotStarted;
+    try { std::rethrow_exception(function.outcome.second.err); }
+    catch (const CallError& error) { EXPECT_EQ(error.kind, expected) << iteration; }
+    catch (const std::exception& error) { ADD_FAILURE() << iteration << ": not a CallError: " << error.what(); }
+  }
+}
 }  // namespace
