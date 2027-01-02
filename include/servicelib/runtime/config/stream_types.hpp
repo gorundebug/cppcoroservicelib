@@ -428,6 +428,12 @@ struct CallGroupStreamConfig {
   std::int64_t timeout{};
   bool stopEarly{};
   std::string valueType;
+  std::string functionPackage;
+  std::string functionName;
+  bool publicFunction{};
+  std::string functionDescription;
+  std::string functionInitializerGroup;
+  std::string functionModule;
   PropertiesReader properties;
 
   servicelib::api::TransformationType GetType() const noexcept {
@@ -1028,10 +1034,12 @@ inline CallGroupStreamConfig Parse(const YamlValue& value, TypeTag<CallGroupStre
   result.timeout = value["timeout"].As<std::int64_t>(0);
   result.stopEarly = value["stopEarly"].As<bool>(false);
   result.valueType = value["valueType"].As<std::string>("");
+  detail::ParseFunctionFields(value, result);
   detail::ParseRemainingProperties(
       value,
       {"id", "name", "pipeline", "component", "idService", "idSource", "xPos", "yPos",
-       "callMode", "timeout", "stopEarly", "valueType"},
+       "callMode", "timeout", "stopEarly", "valueType", "functionPackage", "functionName",
+       "publicFunction", "functionDescription", "functionInitializerGroup", "functionModule"},
       result.properties);
   return result;
 }

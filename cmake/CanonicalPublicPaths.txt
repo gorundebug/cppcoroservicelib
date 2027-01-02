@@ -44,6 +44,7 @@ datasource/nats/detail/endpoint.hpp
 datasource/nats/userver.hpp
 datasource/pulsar/client.hpp
 operators/callable.inl
+operators/callgroup.inl
 operators/case.inl
 operators/cyclelink.inl
 operators/delay.inl
@@ -74,6 +75,7 @@ pulsar/wait.hpp
 runtime/app.hpp
 runtime/base.hpp
 runtime/caller.hpp
+runtime/call_group.hpp
 runtime/common.hpp
 runtime/config/component.hpp
 runtime/config/config.hpp
